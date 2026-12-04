@@ -23,6 +23,8 @@ import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.CertificadoPanel;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.FiltroCertificados;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.RegistroDirectoRespuesta;
+import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudEliminacion;
+import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudEstado;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudMarca;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudPdf;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudRegistroDirecto;
@@ -50,8 +52,9 @@ public class PanelCertificadosController {
       @RequestParam(required = false) String esquema, @RequestParam(required = false) String norma,
       @RequestParam(required = false) String pais, @RequestParam(required = false) Certificado.Estado estado,
       @RequestParam(required = false) Vigencia vigencia, @RequestParam(required = false) Integer diasPorVencer,
+      @RequestParam(required = false) String orden,
       @RequestParam(defaultValue = "0") int pagina, @RequestParam(defaultValue = "25") int tamano) {
-    return panel.buscar(new FiltroCertificados(texto, esquema, norma, pais, estado, vigencia, diasPorVencer), pagina, tamano);
+    return panel.buscar(new FiltroCertificados(texto, esquema, norma, pais, estado, vigencia, diasPorVencer, orden), pagina, tamano);
   }
 
   @GetMapping("/exportacion")
@@ -89,6 +92,19 @@ public class PanelCertificadosController {
 
   @GetMapping("/{id}/pdf/versiones")
   public List<VersionPdf> versionesPdf(@PathVariable UUID id) { return panel.historialPdf(id); }
+
+  @PutMapping("/{id}/estado")
+  @Operation(summary = "Cambia el estado a mano: emitido ⇄ suspendido, a anulado (RETIRADO) o de anulado a emitido; con motivo")
+  public CertificadoPanel cambiarEstado(@PathVariable UUID id, @Valid @RequestBody SolicitudEstado solicitud) {
+    return panel.cambiarEstado(id, solicitud);
+  }
+
+  @PostMapping("/{id}/eliminacion")
+  @Operation(summary = "Elimina el certificado (p. ej. se registró mal): sale del panel y de la consulta pública; con motivo")
+  public ResponseEntity<Void> eliminar(@PathVariable UUID id, @Valid @RequestBody SolicitudEliminacion solicitud) {
+    panel.eliminar(id, solicitud);
+    return ResponseEntity.noContent().build();
+  }
 
   @PutMapping("/{id}/marca")
   @Operation(summary = "Elige la marca (país) con que se muestra el certificado; pais nulo vuelve a la del país del cliente")

@@ -38,6 +38,7 @@ import pe.com.iqc.flow.compartido.bitacora.Bitacora;
 import pe.com.iqc.flow.compartido.bitacora.EntradaBitacora;
 import pe.com.iqc.flow.compartido.domain.ConflictoException;
 import pe.com.iqc.flow.compartido.domain.RecursoNoEncontradoException;
+import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
 import pe.com.iqc.flow.documentos.CategoriaDocumento;
@@ -54,6 +55,48 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
   private final MarcasPais marcas;
   private final ActorActual actorActual;
   private final Bitacora bitacora;
+
+  /**para retirar de la consulta y borrar su registro de publicación al eliminar; por setter para no alargar el constructor*/
+  private PublicadorPersonales publicador;
+  private pe.com.iqc.flow.certificaciones.infrastructure.PublicacionPersonalRepository publicaciones;
+
+  /**avisos a MASTER cuando se anula o elimina un certificado (quién, cuál y por qué)*/
+  private pe.com.iqc.flow.notificaciones.ServicioNotificaciones notificaciones;
+  private pe.com.iqc.flow.identidad.DirectorioUsuarios directorio;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setAvisos(pe.com.iqc.flow.notificaciones.ServicioNotificaciones notificaciones, pe.com.iqc.flow.identidad.DirectorioUsuarios directorio) {
+    this.notificaciones = notificaciones;
+    this.directorio = directorio;
+  }
+
+  /**
+   *avisa a cada MASTER activo (menos a quien lo hizo) que se anuló o eliminó un certificado personal: quién, cuál, de quién y
+   *el motivo. Un fallo al avisar nunca deshace la anulación
+   */
+  private void avisarAMaster(CertificadoPersonal c, String accion, String tipo, String detalle) {
+    try {
+      var actor = actorActual.requerido();
+      String quien = directorio.buscarActivo(actor.organizacionId(), actor.id()).map(u -> u.nombre() + " (" + u.correo() + ")").orElse(actor.correo());
+      PersonaCertificada p = personas.findById(c.getPersonaId()).orElse(null);
+      String titular = p == null ? "" : " de " + p.getNombres() + " (" + p.getTipoDocumento() + " " + p.getNumeroDocumento() + ")";
+      String cuerpo = quien + " " + accion + " el certificado " + c.getCodigo() + titular + ". Motivo: «" + c.getMotivoAnulacion() + "». " + detalle;
+      for (var master : directorio.activosConRol(actor.organizacionId(), "MASTER")) {
+        if (master.id().equals(actor.id())) continue;
+        notificaciones.notificar(new pe.com.iqc.flow.notificaciones.NuevaNotificacion(actor.organizacionId(), master.id(), tipo,
+            "Certificado personal " + (tipo.endsWith("ELIMINADO") ? "eliminado" : "anulado") + ": " + c.getCodigo(), cuerpo, ENTIDAD, c.getId(),
+            tipo.toLowerCase(java.util.Locale.ROOT) + ":" + c.getId()));
+      }
+    } catch (RuntimeException e) {
+      org.slf4j.LoggerFactory.getLogger(ServicioCertificadosPersonales.class).warn("No se pudo avisar a MASTER de {} ({})", c.getCodigo(), e.getMessage());
+    }
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setPublicacion(PublicadorPersonales publicador, pe.com.iqc.flow.certificaciones.infrastructure.PublicacionPersonalRepository publicaciones) {
+    this.publicador = publicador;
+    this.publicaciones = publicaciones;
+  }
 
   public ServicioCertificadosPersonales(CertificadoPersonalRepository certificados, PersonaCertificadaRepository personas,
       ServicioDocumentos documentos, MarcasPais marcas, ActorActual actorActual, Bitacora bitacora) {
@@ -73,7 +116,7 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
       PersonaRespuesta persona, String curso, String normaReferencia, String normaAnio, String subtitulo,
       String descripcion, BigDecimal duracionHoras, String modalidad, LocalDate fechaInicio, LocalDate fechaFin,
       LocalDate fechaEmision, String entrenador, String motivoAnulacion, UUID documentoPdfId,
-      String urlDocumentoLegado, boolean tienePdf, String urlConsulta, Instant actualizadoEn, long version) {
+      String urlDocumentoLegado, boolean tienePdf, String urlConsulta, Instant actualizadoEn, long version, boolean anuladoPorError) {
   }
 
   public record SolicitudPersona(
@@ -108,7 +151,8 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
       @NotNull Long version) {
   }
 
-  public record SolicitudAnulacion(@NotBlank @Size(max = 500) String motivo, @NotNull Long version) {
+  /**porError: error de registro (se oculta de la consulta y se puede eliminar); falso o nulo: anulación formal, visible como anulado*/
+  public record SolicitudAnulacion(@NotBlank @Size(max = 500) String motivo, @NotNull Long version, Boolean porError) {
   }
 
   public record SolicitudPdfPersonal(@NotNull UUID documentoId, @Size(max = 500) String motivo, @NotNull Long version) {
@@ -124,6 +168,14 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
   @Transactional(readOnly = true)
   @PreAuthorize("hasAuthority('certificados:leer')")
   public RespuestaPaginada<CertificadoPersonalRespuesta> buscar(String texto, String pais, CertificadoPersonal.Estado estado,
+      int pagina, int tamano) {
+    return buscar(texto, pais, estado, null, pagina, tamano);
+  }
+
+  /**orden: RECIENTES (últimos registrados primero, por defecto) o EMISION (fecha de emisión)*/
+  @Transactional(readOnly = true)
+  @PreAuthorize("hasAuthority('certificados:leer')")
+  public RespuestaPaginada<CertificadoPersonalRespuesta> buscar(String texto, String pais, CertificadoPersonal.Estado estado, String orden,
       int pagina, int tamano) {
     UUID org = actorActual.requerido().organizacionId();
     String t = texto == null ? "" : texto.trim();
@@ -147,7 +199,8 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
       return cb.and(c.toArray(Predicate[]::new));
     };
     PageRequest paginacion = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamano, 1), 100),
-        Sort.by(Sort.Order.desc("fechaEmision"), Sort.Order.desc("codigo")));
+        "EMISION".equals(orden) ? Sort.by(Sort.Order.desc("fechaEmision"), Sort.Order.desc("codigo"))
+            : Sort.by(Sort.Order.desc("creadoEn"), Sort.Order.desc("fechaEmision"), Sort.Order.desc("codigo")));
     Page<CertificadoPersonal> resultado = certificados.findAll(spec, paginacion);
     return new RespuestaPaginada<>(respuestas(org, resultado.getContent()), resultado.getNumber(), resultado.getSize(),
         resultado.getTotalElements(), resultado.getTotalPages());
@@ -228,11 +281,40 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
   public CertificadoPersonalRespuesta anular(UUID id, SolicitudAnulacion s) {
     UUID org = actorActual.requerido().organizacionId();
     CertificadoPersonal c = cargarVersion(org, id, s.version());
-    c.anular(s.motivo().trim());
+    boolean porError = Boolean.TRUE.equals(s.porError());
+    c.anular(s.motivo().trim(), porError);
     certificados.saveAndFlush(c);
     bitacora.registrar(EntradaBitacora.accion("CERTIFICADO_PERSONAL_ANULADO").entidad(ENTIDAD, c.getId())
-        .motivo(s.motivo().trim()).estadoNuevo(Map.of("estado", "ANULADO")));
+        .motivo(s.motivo().trim()).estadoNuevo(Map.of("estado", "ANULADO", "porError", porError)));
+    avisarAMaster(c, "anuló", "CERTIFICADO_PERSONAL_ANULADO", porError
+        ? "Lo marcó como error de registro: ya no se muestra en la consulta pública y se puede eliminar."
+        : "Es la anulación de un certificado entregado: la consulta pública lo muestra como anulado.");
     return respuestas(org, List.of(c)).get(0);
+  }
+
+  /**
+   *elimina un certificado anulado por error de registro (ADR-054): sale de la consulta pública y del panel. Uno anulado
+   *formalmente (se entregó) no se puede eliminar: debe seguir constando como anulado. Queda en la bitácora qué se borró
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('certificados:gestionar')")
+  public void eliminar(UUID id, long version) {
+    UUID org = actorActual.requerido().organizacionId();
+    CertificadoPersonal c = cargarVersion(org, id, version);
+    if (!c.eliminable()) {
+      throw new ReglaNegocioException("NO_ELIMINABLE",
+          "Solo se puede eliminar un certificado anulado por error de registro. Uno que se entregó debe seguir constando como anulado.");
+    }
+    PersonaCertificada p = personas.findById(c.getPersonaId()).orElse(null);
+    avisarAMaster(c, "eliminó", "CERTIFICADO_PERSONAL_ELIMINADO", "Estaba anulado por error de registro; ya no existe en el panel ni en la consulta.");
+    publicador.retirarDeLaConsulta(id);
+    publicaciones.deleteById(id);
+    certificados.delete(c);
+    certificados.flush();
+    bitacora.registrar(EntradaBitacora.accion("CERTIFICADO_PERSONAL_ELIMINADO").entidad(ENTIDAD, id)
+        .motivo(c.getMotivoAnulacion())
+        .estadoAnterior(Map.of("codigo", c.getCodigo(), "curso", c.getCurso(), "fechaEmision", c.getFechaEmision().toString(),
+            "titular", p == null ? "" : p.getNombres(), "documento", p == null ? "" : p.getNumeroDocumento())));
   }
 
   @Transactional
@@ -322,7 +404,7 @@ public class ServicioCertificadosPersonales implements ImportacionCertificadosPe
           c.getMotivoAnulacion(), c.getDocumentoPdfId(), c.getUrlDocumentoLegado(),
           c.getDocumentoPdfId() != null || c.getUrlDocumentoLegado() != null,
           c.getUrlDocumentoLegado() != null ? c.getUrlDocumentoLegado() : base + "personal-pdf/" + c.getTokenPdf(),
-          c.getActualizadoEn(), c.getVersion());
+          c.getActualizadoEn(), c.getVersion(), c.isAnuladoPorError());
     }).toList();
   }
 

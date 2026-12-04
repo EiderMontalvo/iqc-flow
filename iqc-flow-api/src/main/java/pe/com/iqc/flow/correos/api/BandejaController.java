@@ -52,14 +52,16 @@ public class BandejaController {
   public BandejaController(ServicioBandeja servicio) { this.servicio = servicio; }
 
   @GetMapping("/bandeja")
-  @Operation(summary = "Correos recibidos, del más nuevo al más antiguo; filtros por cuenta, tipo, estado, texto, fechas, sin atender y responsable. La PUBLICIDAD no sale salvo tipo=PUBLICIDAD o incluirPublicidad=true (correos:leer)")
+  @Operation(summary = "Correos recibidos, del más nuevo al más antiguo; filtros por cuenta, tipo, estado, texto, fechas, sin atender y responsable. Lo no deseado (PUBLICIDAD, REBOTE, SOSPECHOSO) no sale salvo que se pida su tipo, incluirPublicidad=true o soloNoDeseados=true (correos:leer)")
   public RespuestaPaginada<CorreoResumen> listar(@RequestParam(required = false) String cuenta, @RequestParam(required = false) TipoCorreo tipo,
       @RequestParam(required = false) EstadoCorreo estado, @RequestParam(required = false) String texto,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta, @RequestParam(required = false) Boolean sinAtender,
-      @RequestParam(required = false) UUID responsableId, @RequestParam(required = false) Boolean incluirPublicidad, @RequestParam(defaultValue = "0") @Min(0) int pagina,
+      @RequestParam(required = false) UUID responsableId, @RequestParam(required = false) Boolean incluirPublicidad,
+      @RequestParam(required = false) Boolean soloNoDeseados, @RequestParam(defaultValue = "0") @Min(0) int pagina,
       @RequestParam(defaultValue = "25") @Min(1) @Max(100) int tamano) {
-    return servicio.listar(new FiltroBandeja(cuenta, tipo, estado, texto, desde, hasta, sinAtender, responsableId, incluirPublicidad), pagina, tamano);
+    return servicio.listar(new FiltroBandeja(cuenta, tipo, estado, texto, desde, hasta, sinAtender, responsableId, incluirPublicidad, soloNoDeseados), pagina,
+        tamano);
   }
 
   @GetMapping("/bandeja/contadores")

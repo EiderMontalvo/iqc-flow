@@ -82,6 +82,12 @@ public class ServicioCertificados {
   private final Bitacora bitacora;
   private final Clock reloj;
 
+  /**los seguimientos que avanzan solos con el ciclo (ADR-052); por setter para no alargar el constructor*/
+  private CadenaSeguimientos cadena;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setCadena(CadenaSeguimientos cadena) { this.cadena = cadena; }
+
   public ServicioCertificados(CertificadoRepository certificados, DecisionCertificacionRepository decisiones,
       ExpedienteRepository expedientesRepo, HistorialExpedienteRepository historial, ServicioExpedientes expedientes,
       PresentadorExpedientes presentador, ServicioCatalogos catalogos, ServicioDocumentos documentos,
@@ -346,6 +352,7 @@ public class ServicioCertificados {
     expedientesRepo.flush();
     historial.save(new HistorialExpediente(e.getId(), anterior, EstadoExpediente.ENTREGADO,
         "Entrega " + s.medio().name().toLowerCase(), actorActual.requerido().id(), ahora));
+    cadena.entregaRegistrada(e);
     bitacora.registrar(EntradaBitacora.accion("CERTIFICADOS_ENTREGADOS").entidad(ServicioExpedientes.ENTIDAD, e.getId())
         .estadoNuevo(Map.of("medio", s.medio().name(), "certificados", lista.stream().map(Certificado::getCodigo).toList())));
     return respuestas(e.getOrganizacionId(), lista);

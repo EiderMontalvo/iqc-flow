@@ -34,7 +34,7 @@ public enum ParametroOrganizacion {
    *calendario de Perú; NINGUNA la apaga
    */
   TEMATICA("NINGUNA", List.of("NINGUNA", "AUTOMATICA", "ANO_NUEVO", "SAN_VALENTIN", "DIA_DE_LA_MUJER", "DIA_DE_LA_MADRE",
-      "DIA_DEL_PADRE", "FIESTAS_PATRIAS", "PRIMAVERA", "HALLOWEEN", "NAVIDAD"), false),
+      "DIA_DEL_PADRE", "FIESTAS_PATRIAS", "PRIMAVERA", "HALLOWEEN", "NAVIDAD", "POMPOMPURIN"), false),
 
   /**días sin respuesta tras enviar una cotización para crear la tarea de seguimiento a su responsable*/
   COTIZACION_DIAS_SIN_RESPUESTA("7", List.of("3", "5", "7", "10", "15", "30"), false),

@@ -29,7 +29,10 @@ import pe.com.iqc.flow.cartas.application.ServicioCartas;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.Archivo;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.CartaResumen;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.CertificadoCliente;
+import pe.com.iqc.flow.cartas.application.ServicioCartas.Envio;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.Firmante;
+import pe.com.iqc.flow.cartas.application.ServicioCartas.PropuestaEnvio;
+import pe.com.iqc.flow.cartas.application.ServicioCartas.SolicitudEnvio;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.MiFirma;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.SolicitudCarta;
 import pe.com.iqc.flow.cartas.application.ServicioCartas.TipoInfo;
@@ -80,6 +83,21 @@ public class CartasController {
   @GetMapping("/{id}/word")
   @Operation(summary = "Word de la carta para corregirla a mano (cartas:generar)")
   public ResponseEntity<byte[]> word(@PathVariable UUID id) { return archivo(servicio.word(id), false); }
+
+  @GetMapping("/{id}/envio")
+  @Operation(summary = "Propuesta para enviar la carta por correo: cuentas, contactos del cliente, asunto, texto y envíos previos (cartas:generar)")
+  public PropuestaEnvio propuestaEnvio(@PathVariable UUID id) { return servicio.propuestaEnvio(id); }
+
+  @PostMapping("/{id}/envios")
+  @Operation(summary = "Envía la carta por correo con su PDF adjunto (cartas:generar)")
+  public Envio enviar(@PathVariable UUID id, @Valid @RequestBody SolicitudEnvio s) { return servicio.enviar(id, s); }
+
+  @DeleteMapping("/{id}")
+  @Operation(summary = "Elimina la carta; su número no se reutiliza y queda en la bitácora (cartas:generar)")
+  public ResponseEntity<Void> eliminar(@PathVariable UUID id) {
+    servicio.eliminar(id);
+    return ResponseEntity.noContent().build();
+  }
 
   // ------------------------------------------------ firma de quien inició sesión
 

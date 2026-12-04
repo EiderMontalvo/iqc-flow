@@ -40,8 +40,9 @@ public class CertificadosPersonalesController {
   @Operation(summary = "Busca por código, curso, nombre o documento de la persona; filtra por país y estado")
   public RespuestaPaginada<CertificadoPersonalRespuesta> buscar(@RequestParam(required = false) String texto,
       @RequestParam(required = false) String pais, @RequestParam(required = false) CertificadoPersonal.Estado estado,
+      @RequestParam(required = false) String orden,
       @RequestParam(defaultValue = "0") int pagina, @RequestParam(defaultValue = "25") int tamano) {
-    return servicio.buscar(texto, pais, estado, pagina, tamano);
+    return servicio.buscar(texto, pais, estado, orden, pagina, tamano);
   }
 
   @GetMapping("/resumen")
@@ -78,6 +79,14 @@ public class CertificadosPersonalesController {
   @Operation(summary = "Anula el certificado con un motivo; deja de mostrarse en la consulta pública")
   public CertificadoPersonalRespuesta anular(@PathVariable UUID id, @Valid @RequestBody SolicitudAnulacion solicitud) {
     return servicio.anular(id, solicitud);
+  }
+
+  @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+  @Operation(summary = "Elimina un certificado anulado por error de registro (sale del panel y de la consulta pública)")
+  public org.springframework.http.ResponseEntity<Void> eliminar(@PathVariable UUID id,
+      @org.springframework.web.bind.annotation.RequestParam long version) {
+    servicio.eliminar(id, version);
+    return org.springframework.http.ResponseEntity.noContent().build();
   }
 
   @PutMapping("/{id}/pdf")

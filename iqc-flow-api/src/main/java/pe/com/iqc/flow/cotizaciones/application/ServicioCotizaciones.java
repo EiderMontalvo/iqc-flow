@@ -214,7 +214,9 @@ public class ServicioCotizaciones {
     }
     c.responder(s.aceptada(), s.fecha(), limpio(s.motivo()));
     cotizaciones.saveAndFlush(c);
-    tareas.cancelarTareaAutomatica(c.getOrganizacionId(), claveRecordatorio(c.getId()), "El cliente respondió la cotización");
+    // el recordatorio cumplió su objetivo: se completa (no se cancela), con lo que respondió el cliente
+    tareas.completarTareaAutomatica(c.getOrganizacionId(), claveRecordatorio(c.getId()),
+        "El cliente " + (s.aceptada() ? "aceptó" : "rechazó") + " la cotización.");
     bitacora.registrar(EntradaBitacora.accion(s.aceptada() ? "COTIZACION_ACEPTADA" : "COTIZACION_RECHAZADA").entidad(ENTIDAD, c.getId()));
     return detalle(c);
   }

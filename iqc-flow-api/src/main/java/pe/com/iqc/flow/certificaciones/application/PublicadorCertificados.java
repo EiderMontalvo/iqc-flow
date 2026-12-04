@@ -89,7 +89,7 @@ public class PublicadorCertificados {
       String esquema, String organismoAcreditador, String norma, String normaDesignacion, String alcance, String estado,
       String razonSocial, String tipoDocumento, String numeroDocumento, String paisTitular, LocalDate fechaOtorgamiento,
       LocalDate fechaEmision, LocalDate fechaExpiracion, String urlDocumentoLegado, UUID documentoPdfId,
-      List<String> qrsLegados, String tokenSistema) {
+      List<String> qrsLegados, String tokenSistema, List<String> qrsInactivos) {
   }
 
   public Optional<ResultadoPublicacion> ultima() { return Optional.ofNullable(ultima); }
@@ -178,12 +178,14 @@ public class PublicadorCertificados {
     return new CertificadoPublico(c.id(), marca.codigoPais(), marca.nombre(), marca.urlConsulta(), c.codigo(), c.esquema(),
         organismo, c.norma(), designacion, c.alcance(), c.estado(), titular.razonSocial(), titular.tipoDocumento(),
         titular.numeroDocumento(), titular.codigoPais(), c.fechaOtorgamiento(), c.fechaEmision(), c.fechaExpiracion(),
-        c.urlDocumentoLegado(), c.documentoPdfId(), c.qrsLegados(), c.tokenVerificacion().toString());
+        c.urlDocumentoLegado(), c.documentoPdfId(), c.qrsLegados(), c.tokenVerificacion().toString(), c.qrsInactivos());
   }
 
   /**
    *los QR del panel anterior llevan la consulta de Perú aunque el certificado sea de otra marca: la base de Perú
-   *guarda a dónde reenviarlos. Si el certificado es de Perú, no hace falta reenviar nada
+   *guarda a dónde reenviarlos. Si el certificado es de Perú, no hace falta reenviar nada. Se reenvían también los QR que
+   *el panel anterior dejó inactivos (todos los de Ecuador): llevan al identificador propio del certificado, que siempre
+   *existe en el portal de su marca, así abren aunque el QR antiguo no esté publicado allí
    */
   private void redirigirQrsLegados(CertificadoPublico p) {
     Optional<BaseConsulta> peru = bases.de(PAIS_QR_LEGADO);
@@ -194,15 +196,23 @@ public class PublicadorCertificados {
     peru.get().enTransaccion(jdbc -> {
       jdbc.update("DELETE FROM qr_redirecciones WHERE certificado_id = ?", p.id());
       if (!ajeno) return;
-      jdbc.batchUpdate("""
-          INSERT INTO qr_redirecciones (token, certificado_id, marca_pais, url_destino, actualizado_en)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT (token) DO UPDATE SET certificado_id = EXCLUDED.certificado_id, marca_pais = EXCLUDED.marca_pais,
-            url_destino = EXCLUDED.url_destino, actualizado_en = EXCLUDED.actualizado_en
-          """, p.qrsLegados().stream()
-          .map(t -> new Object[] {t, p.id(), p.marcaPais(), p.urlConsulta() + t, ahora}).toList());
+      if (!p.qrsLegados().isEmpty()) {
+        jdbc.batchUpdate(SQL_REDIRECCION, p.qrsLegados().stream()
+            .map(t -> new Object[] {t, p.id(), p.marcaPais(), p.urlConsulta() + t, ahora}).toList());
+      }
+      if (!p.qrsInactivos().isEmpty()) {
+        jdbc.batchUpdate(SQL_REDIRECCION, p.qrsInactivos().stream()
+            .map(t -> new Object[] {t, p.id(), p.marcaPais(), p.urlConsulta() + p.tokenSistema(), ahora}).toList());
+      }
     });
   }
+
+  private static final String SQL_REDIRECCION = """
+      INSERT INTO qr_redirecciones (token, certificado_id, marca_pais, url_destino, actualizado_en)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (token) DO UPDATE SET certificado_id = EXCLUDED.certificado_id, marca_pais = EXCLUDED.marca_pais,
+        url_destino = EXCLUDED.url_destino, actualizado_en = EXCLUDED.actualizado_en
+      """;
 
   private static boolean redireccionesDe(BaseConsulta base, UUID certificadoId) {
     Integer n = base.jdbc().queryForObject("SELECT count(*) FROM qr_redirecciones WHERE certificado_id = ?",
@@ -211,6 +221,29 @@ public class PublicadorCertificados {
   }
 
   /**quita el certificado de la base de su marca anterior (sus QR y su PDF se borran en cascada)*/
+  /**
+   *un certificado eliminado en el panel: en la misma transacción se olvida su registro de publicación (si no, impediría
+   *borrarlo) y, ya confirmado el borrado, sale de todas las bases públicas con sus QR y su PDF (en cascada) y sus reenvíos
+   */
+  @org.springframework.context.event.EventListener
+  void alEliminarse(pe.com.iqc.flow.auditorias.CertificadoEliminado e) {
+    publicaciones.findById(e.certificadoId()).ifPresent(p -> { publicaciones.delete(p); publicaciones.flush(); });
+  }
+
+  @org.springframework.transaction.event.TransactionalEventListener
+  void retirarEliminado(pe.com.iqc.flow.auditorias.CertificadoEliminado e) {
+    for (String pais : bases.paises()) {
+      try {
+        bases.de(pais).ifPresent(b -> b.enTransaccion(jdbc -> {
+          jdbc.update("DELETE FROM certificados_publicos WHERE id = ?", e.certificadoId());
+          if (PAIS_QR_LEGADO.equals(pais)) jdbc.update("DELETE FROM qr_redirecciones WHERE certificado_id = ?", e.certificadoId());
+        }));
+      } catch (RuntimeException ex) {
+        log.warn("No se pudo retirar el certificado eliminado {} de la consulta de {}: {}", e.codigo(), pais, ex.getMessage());
+      }
+    }
+  }
+
   private void retirar(String pais, UUID certificadoId) {
     bases.de(pais).ifPresentOrElse(
         b -> b.enTransaccion(jdbc -> jdbc.update("DELETE FROM certificados_publicos WHERE id = ?", certificadoId)),

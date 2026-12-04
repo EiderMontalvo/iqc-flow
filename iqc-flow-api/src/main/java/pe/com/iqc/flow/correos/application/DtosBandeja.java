@@ -46,9 +46,9 @@ public final class DtosBandeja {
       boolean tieneEml, List<AdjuntoCorreo> adjuntos, List<CorreoEnHilo> hilo, List<CorreoEnviado> respuestas, long version) {
   }
 
-  /**todos opcionales; la PUBLICIDAD no sale a menos que se pida `tipo=PUBLICIDAD` o `incluirPublicidad=true`; `sinAtender` deja solo los NUEVO y EN_CURSO; `desde` y `hasta` incluyen el día entero (hora de Lima)*/
+  /**todos opcionales; lo no deseado (PUBLICIDAD, REBOTE, SOSPECHOSO) no sale a menos que se pida su tipo, `incluirPublicidad=true` o `soloNoDeseados=true` (solo eso); `sinAtender` deja solo los NUEVO y EN_CURSO; `desde` y `hasta` incluyen el día entero (hora de Lima)*/
   public record FiltroBandeja(String cuenta, TipoCorreo tipo, EstadoCorreo estado, String texto, LocalDate desde, LocalDate hasta, Boolean sinAtender,
-      UUID responsableId, Boolean incluirPublicidad) {
+      UUID responsableId, Boolean incluirPublicidad, Boolean soloNoDeseados) {
   }
 
   /**los campos ausentes no cambian; `quitarResponsable` y `quitarCliente` en verdadero los dejan vacíos. Cambiar el tipo lo fija como MANUAL*/

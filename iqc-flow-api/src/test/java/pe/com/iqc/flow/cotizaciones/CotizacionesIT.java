@@ -85,7 +85,8 @@ class CotizacionesIT extends PruebaIntegracion {
         "{\"aceptada\": false, \"fecha\": \"" + LocalDate.now() + "\", \"version\": 3}", 422);
     enviar(post("/api/v1/cotizaciones/" + id + "/respuesta"), comercial,
         "{\"aceptada\": true, \"fecha\": \"" + LocalDate.now() + "\", \"version\": 3}", 200);
-    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE sujeto_tipo = 'COTIZACION' AND estado = 'CANCELADA'", Long.class)).isEqualTo(1);
+    // El recordatorio cumplió su objetivo: se completa solo (ADR-052), no se cancela
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE sujeto_tipo = 'COTIZACION' AND estado = 'COMPLETADA'", Long.class)).isEqualTo(1);
     mvc.perform(get("/api/v1/cotizaciones/resumen").session(operaciones)).andExpect(status().isForbidden());
     mvc.perform(get("/api/v1/cotizaciones/resumen").session(comercial))
         .andExpect(jsonPath("$.aceptadasMes").value(1)).andExpect(jsonPath("$.conversion12Meses").value(100));

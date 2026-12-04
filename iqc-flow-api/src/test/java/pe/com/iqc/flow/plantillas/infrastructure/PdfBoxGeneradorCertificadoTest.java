@@ -59,21 +59,29 @@ class PdfBoxGeneradorCertificadoTest {
 
   @Test
   void personal() throws IOException {
+    // Como el original de IQC: curso = sistema de gestión; subtítulo = «En relación con …»; descripción = tema y detalle
     byte[] pdf = generador.personal(new CertificadoPersonal("Ana Lucía Torres Vega", "DNI", "12345678",
-        "Curso de auditor líder en base a la 17024:2012", "ISO 27701", "2025", "En relación con la NTP-ISO/IEC 27701:2026",
-        "Seguridad de la Información, Ciberseguridad y Protección de la Privacidad\nSistema de Gestión de la Información sobre "
-            + "Privacidad\nCurso de interpretación y auditor líder", new BigDecimal("40.00"), "En línea",
+        "Seguridad de la Información, Ciberseguridad y Protección de la Privacidad", "ISO 27701", "2025", "En relación con la NTP-ISO/IEC 27701:2026",
+        "Curso de interpretación y auditor líder\nEste curso proporciona capacitación sobre la interpretación y aplicación\n"
+            + "de los requisitos de la norma ISO 27701:2025 (PIMS).", new BigDecimal("40.00"), "En línea",
         LocalDate.of(2026, 7, 5), LocalDate.of(2026, 7, 11), LocalDate.of(2026, 7, 19), "Carlos Mendoza Ríos", "IQC/PE/IIP045",
         "https://consultas.iqcperu.com/", null, firmante));
     guardar("personal.pdf", pdf);
     String texto = textoDe(pdf, 1);
-    assertThat(texto).contains("CERTIFICADO", "CURSO DE AUDITOR LÍDER EN BASE A LA 17024:2012", "Ana Lucía Torres Vega",
-        "DNI 12345678", "ISO 27701:2025", "40 horas", "En línea", "05 al 11 de julio de 2026", "Entrenador: Carlos Mendoza Ríos",
+    assertThat(texto).contains("CERTIFICADO", "CURSO DE AUDITOR LÍDER EN BASE A LA 17024:2012", "ANA LUCÍA TORRES VEGA",
+        "DNI: 12345678", "ISO 27701:2025", "40 horas", "En línea", "05 al 11 de julio de 2026", "Entrenador: Carlos Mendoza Ríos",
         "Fecha de emisión: 19 de julio de 2026", "Código de verificación: IQC/PE/IIP045", "Lic. Fiorella Tenorio Alfaro",
-        "https://consultas.iqcperu.com/", "ha completado con éxito el curso de auditor líder en",
-        "Seguridad de la Información, Ciberseguridad", "y Protección de la Privacidad",
-        "Sistema de Gestión de la Información sobre Privacidad", "Curso de interpretación y auditor líder");
+        "https://consultas.iqcperu.com/", "ha completado con éxito la capacitación en", "En relación con la NTP-ISO/IEC 27701:2026",
+        "Seguridad de la Información, Ciberseguridad y Protección de la Privacidad", "Curso de interpretación y auditor líder",
+        "de los requisitos de la norma ISO 27701:2025 (PIMS).");
     assertThat(texto).doesNotContain("{{");
+  }
+
+  @Test
+  void unCursoDeTransicionLoDiceEnLaFrase() {
+    assertThat(PlantillaPersonal.introduccion("Curso de interpretación\nEste curso satisface los requisitos de capacitación de transición"))
+        .isEqualTo("ha completado con éxito la capacitación de transición interna en");
+    assertThat(PlantillaPersonal.introduccion(null)).isEqualTo("ha completado con éxito la capacitación en");
   }
 
   @Test
@@ -81,7 +89,7 @@ class PdfBoxGeneradorCertificadoTest {
     byte[] pdf = generador.personal(new CertificadoPersonal("Łukasz Ñandú 😀", null, null, "Curso", null, null, null, null,
         new BigDecimal("1"), null, null, null, LocalDate.of(2026, 1, 2), null, "X-1", "https://consultas.iqcperu.com/", null,
         firmante));
-    assertThat(textoDe(pdf, 1)).contains("Ñandú").contains("1 hora");
+    assertThat(textoDe(pdf, 1)).contains("ÑANDÚ").contains("1 hora");
   }
 
   @Test

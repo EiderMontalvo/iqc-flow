@@ -104,10 +104,12 @@ class AnalizadorTextoCertificadoTest {
     assertThat(p.nombres()).isEqualTo("ANA PRUEBA FICTICIA");
     assertThat(p.tipoDocumento()).isEqualTo("DNI");
     assertThat(p.numeroDocumento()).isEqualTo("12345678");
-    assertThat(p.curso()).isEqualTo("CURSO DE AUDITOR INTERNO");
+    // Como en el original de IQC: el curso es el sistema de gestión que va bajo la norma (no el encabezado)
+    assertThat(p.curso()).isEqualTo("Sistema de Gestión Antisoborno");
     assertThat(p.normaReferencia()).isEqualTo("ISO 37001");
     assertThat(p.normaAnio()).isEqualTo("2016");
-    assertThat(p.subtitulo()).isEqualTo("Sistema de Gestión Antisoborno");
+    assertThat(p.subtitulo()).isNull();
+    assertThat(p.descripcion()).isEqualTo("Curso de interpretación");
     assertThat(p.duracionHoras()).isEqualByComparingTo(new BigDecimal("16"));
     assertThat(p.modalidad()).isEqualTo("Virtual");
     assertThat(p.fechaInicio()).isEqualTo(LocalDate.of(2026, 7, 5));
@@ -215,5 +217,31 @@ class AnalizadorTextoCertificadoTest {
     assertThat(r.advertencias()).anyMatch(a -> a.contains("emisión es anterior"));
     assertThat(r.advertencias()).anyMatch(a -> a.contains("5 fechas"));
     assertThat(AnalizadorTextoCertificado.analizar("Factura electrónica 0001-313").formato()).isEqualTo(Formato.DESCONOCIDO);
+  }
+
+  @Test
+  void elNumeroDeLaNormaEnElEncabezadoNoEsElCurso() {
+    // PDF armado en Word el 01/12/2026: la franja llevaba «ISO 9001:2026» y el lector lo tomaba como nombre del curso
+    var p = AnalizadorTextoCertificado.analizar("""
+        CERTIFICADO
+        ISO 9001:2026
+        Por la presente se certifica que
+        ANA PRUEBA FICTICIA
+        DNI 12345678
+        ha completado con éxito el curso en
+        ISO 9001:2026
+        Sistema de Gestión de la Calidad
+        Curso de interpretación y auditor líder
+        Este curso satisface los requisitos de capacitación de transición
+        de la norma ISO 9001:2026 (QMS).
+        DURACIÓN MODALIDAD FECHAS DEL CURSO
+        40 horas Virtual 02 al 06 de noviembre de 2026
+        Fecha de emisión: 10 de noviembre de 2026
+        Código de verificación: IQC/PE/QMS9001
+        """).personal();
+    assertThat(p.curso()).isEqualTo("Sistema de Gestión de la Calidad");
+    assertThat(p.normaReferencia()).isEqualTo("ISO 9001");
+    assertThat(p.normaAnio()).isEqualTo("2026");
+    assertThat(p.descripcion()).isEqualTo("Curso de interpretación y auditor líder\nEste curso satisface los requisitos de capacitación de transición\nde la norma ISO 9001:2026 (QMS).");
   }
 }

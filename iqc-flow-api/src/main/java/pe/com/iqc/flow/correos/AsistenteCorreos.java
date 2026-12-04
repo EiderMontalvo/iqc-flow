@@ -14,7 +14,7 @@ public interface AsistenteCorreos {
   /**sin IA: no opina de nada*/
   AsistenteCorreos NINGUNO = new AsistenteCorreos() {
     @Override public boolean disponible() { return false; }
-    @Override public Optional<TipoCorreo> clasificar(String asunto, String texto) { return Optional.empty(); }
+    @Override public Optional<TipoPropuesto> clasificar(ParaClasificar correo) { return Optional.empty(); }
     @Override public Optional<Resumen> resumir(String asunto, String texto) { return Optional.empty(); }
     @Override public Optional<Borrador> redactarRespuesta(CorreoContexto correo, String instrucciones, Tono tono) { return Optional.empty(); }
     @Override public Optional<Consulta> consultar(String pregunta, List<CorreoContexto> correos) { return Optional.empty(); }
@@ -30,6 +30,18 @@ public interface AsistenteCorreos {
   record CorreoContexto(String id, String remitente, String asunto, Instant fecha, String texto) {
   }
 
+  /**
+   *un correo para clasificar con su contexto. cuenta: el buzón que lo recibió (quejas, comercial…); remitenteEsCliente: es contacto de
+   *un cliente registrado; masivo: trae cabeceras de envío masivo; tipoReglas y motivoReglas: lo que propusieron las reglas, como pista
+   */
+  record ParaClasificar(String cuenta, String remitente, boolean remitenteEsCliente, boolean masivo, List<String> adjuntos, String asunto, String texto,
+      TipoCorreo tipoReglas, String motivoReglas) {
+  }
+
+  /**el tipo que propone la IA y por qué, en una frase corta que se muestra junto al tipo*/
+  record TipoPropuesto(TipoCorreo tipo, String motivo) {
+  }
+
   record Resumen(String resumen, List<String> puntosClave, String accionSugerida, TipoCorreo tipoSugerido, Consumo consumo) {
   }
 
@@ -43,8 +55,8 @@ public interface AsistenteCorreos {
   /**hay proveedor configurado (clave); no dice si la organización la tiene encendida: eso lo decide el parámetro IA_HABILITADA*/
   boolean disponible();
 
-  /**el tipo del correo cuando las reglas no se deciden (se pide solo si el clasificador devolvió OTRO). Vacío también si el modelo dice OTRO*/
-  Optional<TipoCorreo> clasificar(String asunto, String texto);
+  /**el tipo del correo, mirando su contenido y su contexto (las reglas son solo una pista). Vacío si el proveedor no respondió o se negó*/
+  Optional<TipoPropuesto> clasificar(ParaClasificar correo);
 
   Optional<Resumen> resumir(String asunto, String texto);
 

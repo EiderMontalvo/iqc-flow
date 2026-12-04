@@ -310,6 +310,22 @@ Los errores siguen RFC 9457 (`application/problem+json`) con `codigo` estable e 
 - Requiere LibreOffice en el servidor (`soffice`; `iqc.cartas.soffice` para otra ruta). Datos legales de la empresa en
   `iqc.cartas.empresa` (razón social, RUC, dirección fiscal).
 
+### Correo de la empresa al dar de alta a una persona (V23)
+
+| Método y ruta | Permiso |
+|---|---|
+| `GET /api/v1/usuarios/buzones/estado` (si se ofrece y en qué dominio) | `usuarios:gestionar` |
+| `POST /api/v1/usuarios/con-buzon` (`parteLocal`, `nombre`, `contrasenaInicial`, `roles`) | `usuarios:gestionar` y `buzones:crear` (solo MASTER) |
+
+- Crea el buzón `parteLocal@iqcperu.net` en el cPanel de BanaHosting (API UAPI `Email/add_pop`, módulo `buzones`) y luego el
+  usuario con ese correo. Si el usuario no llega a crearse, borra el buzón. La contraseña del buzón (18 caracteres) se devuelve
+  una sola vez y no se guarda en IQC Flow; queda en la bitácora `BUZON_CREADO` (sin la contraseña).
+- **Configuración** en `/etc/iqc-flow/api.env` (nunca en el repositorio): `IQC_BUZONES_URL` (p. ej.
+  `https://<servidor-cpanel>:2083`), `IQC_BUZONES_USUARIO` (usuario de la cuenta cPanel) e `IQC_BUZONES_TOKEN` (cPanel →
+  Seguridad → Administrar tokens de API). Sin ellas, la opción no aparece en el panel. Dominio y cuota en `iqc.buzones`.
+- **Pendiente:** BanaHosting no ofrece tokens de API en el plan de `iqcperu.net`; ver
+  [docs/architecture/pendiente-correos-corporativos.md](docs/architecture/pendiente-correos-corporativos.md).
+
 ### Roles iniciales
 
 | Rol | Permisos |

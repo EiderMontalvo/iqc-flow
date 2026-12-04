@@ -72,6 +72,10 @@ public class CertificadoPersonal extends EntidadBase {
   @Column(name = "motivo_anulacion", length = 500)
   private String motivoAnulacion;
 
+  /**anulado por error de registro: no se muestra en la consulta pública y se puede eliminar (ADR-054)*/
+  @Column(name = "anulado_por_error", nullable = false)
+  private boolean anuladoPorError;
+
   @Column(name = "documento_pdf_id")
   private UUID documentoPdfId;
 
@@ -110,11 +114,20 @@ public class CertificadoPersonal extends EntidadBase {
     aplicar(datos);
   }
 
-  public void anular(String motivo) {
+  public void anular(String motivo) { anular(motivo, false); }
+
+  /**porError: fue un error de registro (se oculta de la consulta y se podrá eliminar); si no, anulación formal visible*/
+  public void anular(String motivo, boolean porError) {
     exigirEmitido();
     this.estado = Estado.ANULADO;
     this.motivoAnulacion = motivo;
+    this.anuladoPorError = porError;
   }
+
+  /**solo un anulado por error de registro se puede eliminar: uno que se entregó debe seguir constando como anulado*/
+  public boolean eliminable() { return estado == Estado.ANULADO && anuladoPorError; }
+
+  public boolean isAnuladoPorError() { return anuladoPorError; }
 
   public void asignarPdf(UUID documentoId) {
     exigirEmitido();

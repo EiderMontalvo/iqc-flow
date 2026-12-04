@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pe.com.iqc.flow.compartido.api.RespuestaPaginada;
+import pe.com.iqc.flow.identidad.application.DtosIdentidad;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.RolRespuesta;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudActualizarUsuario;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudAsignarRoles;
@@ -57,6 +58,17 @@ public class UsuariosController {
   public ResponseEntity<UsuarioRespuesta> crear(@Valid @RequestBody SolicitudCrearUsuario solicitud) {
     UsuarioRespuesta creado = servicio.crear(solicitud);
     return ResponseEntity.created(URI.create("/api/v1/usuarios/" + creado.id())).body(creado);
+  }
+
+  @GetMapping("/usuarios/buzones/estado")
+  @Operation(summary = "Si se puede crear el correo de la empresa al dar de alta a alguien, y en qué dominio")
+  public DtosIdentidad.EstadoBuzones estadoBuzones() { return servicio.estadoBuzones(); }
+
+  @PostMapping("/usuarios/con-buzon")
+  @Operation(summary = "Crea el buzón @dominio de la persona y su usuario con ese correo (usuarios:gestionar y buzones:crear)")
+  public ResponseEntity<DtosIdentidad.UsuarioConBuzonRespuesta> crearConBuzon(@Valid @RequestBody DtosIdentidad.SolicitudCrearUsuarioConBuzon solicitud) {
+    DtosIdentidad.UsuarioConBuzonRespuesta creado = servicio.crearConBuzon(solicitud);
+    return ResponseEntity.created(URI.create("/api/v1/usuarios/" + creado.usuario().id())).body(creado);
   }
 
   @PatchMapping("/usuarios/{id}")

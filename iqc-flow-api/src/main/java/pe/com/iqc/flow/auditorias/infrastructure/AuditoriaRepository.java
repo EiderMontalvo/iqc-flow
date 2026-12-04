@@ -16,6 +16,8 @@ public interface AuditoriaRepository extends JpaRepository<Auditoria, UUID> {
 
   Optional<Auditoria> findByIdAndExpedienteId(UUID id, UUID expedienteId);
 
+  List<Auditoria> findByEstadoIn(Collection<EstadoAuditoria> estados);
+
   boolean existsByExpedienteIdAndTipoAndEstadoNot(UUID expedienteId, TipoAuditoria tipo, EstadoAuditoria estado);
 
   /**vigilancias pendientes de la organización con fecha límite en el rango*/

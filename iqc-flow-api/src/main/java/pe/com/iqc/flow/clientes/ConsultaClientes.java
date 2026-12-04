@@ -35,6 +35,12 @@ public interface ConsultaClientes {
   /**direcciones (fiscal, sedes, correspondencia) del cliente, indexadas por id*/
   Map<UUID, DireccionReferencia> direccionesDeCliente(UUID clienteId);
 
+  /**contactos activos del cliente que tienen correo, el principal primero (para enviarle cartas y documentos)*/
+  List<ContactoCorreo> contactosConCorreo(UUID clienteId);
+
+  record ContactoCorreo(String nombre, String cargo, String correo, boolean principal) {
+  }
+
   record DireccionReferencia(UUID id, String tipo, String nombre, String direccion, String codigoPais) {
   }
 }

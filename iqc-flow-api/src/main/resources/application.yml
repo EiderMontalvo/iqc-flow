@@ -77,9 +77,17 @@ logging:
 
 iqc:
   zona-horaria: America/Lima
-  # IA de la bandeja de correo. La clave es la variable de entorno ANTHROPIC_API_KEY (nunca va aquí). Un modelo ligero para clasificar y
-  # resumir, y uno mejor para redactar a un cliente y para contestar preguntas sobre varios correos
+  # IA (bandeja de correo y análisis de solicitudes). Proveedor: openai (por defecto) o claude. La clave solo va en el entorno del servicio,
+  # nunca aquí: OPENAI_API_KEY o ANTHROPIC_API_KEY. Sin clave, o con el parámetro IA_HABILITADA apagado, no sale nada del servidor
   ia:
+    proveedor: ${IQC_IA_PROVEEDOR:openai}
+    # OpenAI (ADR-049): gpt-6-luna, el más eficiente, para todo (bandeja y PDF de solicitudes). Si un PDF escaneado se lee mal, cambiar
+    # modelo-solicitudes a gpt-6.1-terra o detalle-pdf a high. detalle-pdf low: menos tokens por las imágenes de cada página
+    openai:
+      modelo-correos-ligero: gpt-6-luna
+      modelo-correos: gpt-6-luna
+      modelo-solicitudes: gpt-6-luna
+      detalle-pdf: low
     modelo-correos-ligero: claude-haiku-5-5
     modelo-correos: claude-sonnet-5-5
   # Correo saliente: cuentas con nombre. El servidor y el puerto van aquí; el usuario y la clave de cada una solo vienen de variables
@@ -88,6 +96,8 @@ iqc:
     cuentas:
       administracion: { host: mail.iqcperu.net, puerto: 587, imap-host: mail.iqcperu.net, imap-puerto: 993 }
       comercial: { host: mail.iqcperu.net, puerto: 587, imap-host: mail.iqcperu.net, imap-puerto: 993 }
+      quejas: { host: mail.iqcperu.net, puerto: 587, imap-host: mail.iqcperu.net, imap-puerto: 993 }
+      apelaciones: { host: mail.iqcperu.net, puerto: 587, imap-host: mail.iqcperu.net, imap-puerto: 993 }
       gmail: { host: smtp.gmail.com, puerto: 587, imap-host: imap.gmail.com, imap-puerto: 993 }
     # Bandeja: cada cuánto se revisan los buzones (solo lectura: no marca, mueve ni borra nada), hasta cuántos días atrás se importa
     # la primera vez y cuántos mensajes se traen por cuenta y pasada
@@ -122,6 +132,15 @@ iqc:
       clave-acceso: ${IQC_S3_CLAVE_ACCESO:}
       clave-secreta: ${IQC_S3_CLAVE_SECRETA:}
       ruta-estilo: ${IQC_S3_RUTA_ESTILO:false}
+  # Buzones @iqcperu.net que se crean al dar de alta a una persona (cPanel de BanaHosting, API UAPI). La url, el usuario y el
+  # token SOLO vienen de variables de entorno; sin ellos la función queda apagada y el panel no la ofrece
+  buzones:
+    url: ${IQC_BUZONES_URL:}
+    usuario: ${IQC_BUZONES_USUARIO:}
+    token: ${IQC_BUZONES_TOKEN:}
+    clave: ${IQC_BUZONES_CLAVE:}
+    dominio: iqcperu.net
+    cuota-mb: 1024
   # Datos fijos de los certificados generados desde plantilla. La firma es la imagen de resources/certificados/imagenes.
   # acreditaciones: número con el que SAE o INACAL acreditan a IQC, por esquema y norma (si falta, la línea no se imprime)
   certificados:

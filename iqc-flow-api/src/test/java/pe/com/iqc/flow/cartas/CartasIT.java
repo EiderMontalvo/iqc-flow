@@ -28,6 +28,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import pe.com.iqc.flow.correos.EnvioCorreo;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import pe.com.iqc.flow.PruebaIntegracion;
@@ -43,6 +44,7 @@ class CartasIT extends PruebaIntegracion {
   private static final byte[] PDF = "%PDF-1.4 carta de prueba".getBytes();
 
   @MockitoBean private ConvertidorPdf convertidor;
+  @MockitoBean private EnvioCorreo envio;
 
   private final List<byte[]> wordsConvertidos = new ArrayList<>();
   private MockHttpSession master;
@@ -51,6 +53,9 @@ class CartasIT extends PruebaIntegracion {
 
   @BeforeEach
   void preparar() throws Exception {
+    when(envio.estados()).thenReturn(List.of(new EnvioCorreo.Estado("administracion", true, "administracion@iqcperu.net", "mail:587"),
+        new EnvioCorreo.Estado("quejas", false, null, null)));
+    when(envio.enviar(any(), any())).thenReturn("<id@iqcperu.net>");
     when(convertidor.aPdf(any())).thenAnswer(i -> { wordsConvertidos.add(i.getArgument(0)); return PDF; });
     when(convertidor.disponible()).thenReturn(true);
     crearUsuario("gerencia@iqcperu.com", false, CodigosRol.MASTER);
@@ -74,27 +79,16 @@ class CartasIT extends PruebaIntegracion {
     mvc.perform(get("/api/v1/cartas/clientes/{id}/certificados", cliente).session(master))
         .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[?(@.norma == 'ISO 37001:2025')]").exists());
 
-    // la vista previa acepta la carta sin firmante; emitirla no
-    enviar(post("/api/v1/cartas/vista-previa"), master, cuerpo.formatted(cliente, certs.get(0), certs.get(1), "null"), 200);
-    enviar(post("/api/v1/cartas"), master, cuerpo.formatted(cliente, certs.get(0), certs.get(1), "null"), 422);
-
-    // la persona sube su firma y aparece como firmante
-    String gerencia = jdbc.queryForObject("SELECT id::text FROM usuarios WHERE correo = 'gerencia@iqcperu.com'", String.class);
-    mvc.perform(multipart(HttpMethod.PUT, "/api/v1/cartas/mi-firma").file(new MockMultipartFile("archivo", "firma.png", "image/png", png(400, 160)))
-        .param("cargo", "Gerente General").param("nombreMostrado", "Fiorella A. Tenorio Alfaro").session(master).with(csrf()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.tieneFirma").value(true));
-    mvc.perform(get("/api/v1/cartas/firmantes").session(master))
-        .andExpect(jsonPath("$[0].nombre").value("Fiorella A. Tenorio Alfaro")).andExpect(jsonPath("$[0].cargo").value("Gerente General"));
-
+    // sin elegir firmante: todas las cartas las firma la Gerencia General, con la misma firma de los certificados
     wordsConvertidos.clear();
-    String emitida = enviar(post("/api/v1/cartas"), master, cuerpo.formatted(cliente, certs.get(0), certs.get(1), "\"" + gerencia + "\""), 201);
+    String emitida = enviar(post("/api/v1/cartas"), master, cuerpo.formatted(cliente, certs.get(0), certs.get(1), "null"), 201);
     assertThat((String) JsonPath.read(emitida, "$.numero")).isEqualTo("CAR-2026-0001");
-    assertThat((String) JsonPath.read(emitida, "$.asunto")).isEqualTo("Suspensión de las certificaciones ISO 37001 e ISO 9001 por falta de pago");
+    assertThat((String) JsonPath.read(emitida, "$.asunto")).isEqualTo("Suspensión de las certificaciones ISO 37001 e ISO 14001 por falta de pago");
     String id = JsonPath.read(emitida, "$.id");
 
     String texto = textoWord(wordsConvertidos.get(0));
-    assertThat(texto).contains("Constructora Andina SAC", "26 de octubre de 2026", "ISO 37001:2025 e ISO 9001:2015",
-        "ISO 37001: Sistema de Gestión Antisoborno.", "ISO 9001: Sistema de Gestión de la Calidad.", "Fiorella A. Tenorio Alfaro",
+    assertThat(texto).contains("Constructora Andina SAC", "26 de octubre de 2026", "ISO 37001:2025 e ISO 14001:2015",
+        "ISO 37001: Sistema de Gestión Antisoborno.", "ISO 14001: Sistema de Gestión Ambiental.", "Fiorella Anabel Tenorio Alfaro",
         "Gerente General", "IQC PERÚ S.A.C.").doesNotContain("{{");
 
     byte[] pdf = mvc.perform(get("/api/v1/cartas/{id}/pdf", id).session(comercial)).andExpect(status().isOk())
@@ -102,19 +96,16 @@ class CartasIT extends PruebaIntegracion {
     assertThat(pdf).isEqualTo(PDF);
     byte[] word = mvc.perform(get("/api/v1/cartas/{id}/word", id).session(master)).andExpect(status().isOk())
         .andReturn().getResponse().getContentAsByteArray();
-    assertThat(textoWord(word)).contains("Constructora Andina SAC", "ISO 9001: Sistema de Gestión de la Calidad.");
+    assertThat(textoWord(word)).contains("Constructora Andina SAC", "ISO 14001: Sistema de Gestión Ambiental.");
     mvc.perform(get("/api/v1/cartas/{id}/word", id).session(comercial)).andExpect(status().isForbidden());
 
     mvc.perform(get("/api/v1/cartas").param("texto", "andina").session(master))
-        .andExpect(jsonPath("$.totalElementos").value(1)).andExpect(jsonPath("$.contenido[0].firmante").value("Fiorella A. Tenorio Alfaro"));
-
-    // la imagen de la firma nunca se descarga por la ruta general de documentos
-    String firma = jdbc.queryForObject("SELECT documento_id::text FROM firmas_usuario", String.class);
-    mvc.perform(get("/api/v1/documentos/{id}/contenido", firma).session(master)).andExpect(status().isNotFound());
+        .andExpect(jsonPath("$.totalElementos").value(1)).andExpect(jsonPath("$.contenido[0].firmante").value("Fiorella Anabel Tenorio Alfaro"));
   }
 
   @Test
   void laCartaLibreConvierteElTextoEnParrafosYValidaLoObligatorio() throws Exception {
+    // aunque alguien haya subido su firma o se envíe otro firmante, firma la Gerencia General
     mvc.perform(multipart(HttpMethod.PUT, "/api/v1/cartas/mi-firma").file(new MockMultipartFile("archivo", "f.png", "image/png", png(300, 300)))
         .param("cargo", "Jefe Técnico").session(master).with(csrf())).andExpect(status().isOk());
     String gerencia = jdbc.queryForObject("SELECT id::text FROM usuarios WHERE correo = 'gerencia@iqcperu.com'", String.class);
@@ -131,7 +122,54 @@ class CartasIT extends PruebaIntegracion {
          "cuerpo": "Primer párrafo de la carta.\\n\\nSegundo párrafo,\\ncon un salto de línea."}""".formatted(cliente, gerencia), 201);
     String texto = textoWord(wordsConvertidos.get(0));
     assertThat(texto).contains("Programación de la auditoría", "Primer párrafo de la carta.", "Segundo párrafo,", "con un salto de línea.",
-        "Jefe Técnico").doesNotContain("{{");
+        "Fiorella Anabel Tenorio Alfaro", "Gerente General").doesNotContain("{{", "Jefe Técnico");
+  }
+
+  @Test
+  void laCartaSeEnviaPorCorreoConSuPdfYSePuedeEliminar() throws Exception {
+    enviar(post("/api/v1/clientes/{id}/contactos", cliente), master,
+        "{\"nombreCompleto\": \"Ana Ríos\", \"cargo\": \"Gerente\", \"correo\": \"ana@andina.pe\", \"esPrincipal\": true}", 201);
+    String emitida = enviar(post("/api/v1/cartas"), master, """
+        {"tipo": "LIBRE", "clienteId": "%s", "asunto": "Recordatorio de auditoría", "cuerpo": "Texto."}""".formatted(cliente), 201);
+    String id = JsonPath.read(emitida, "$.id");
+    String numero = JsonPath.read(emitida, "$.numero");
+
+    // propuesta: solo cuentas configuradas, el contacto del cliente y un texto listo
+    mvc.perform(get("/api/v1/cartas/{id}/envio", id).session(master)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.cuentas.length()").value(1)).andExpect(jsonPath("$.cuentaSugerida").value("administracion"))
+        .andExpect(jsonPath("$.contactos[0].correo").value("ana@andina.pe"))
+        .andExpect(jsonPath("$.texto").value(org.hamcrest.Matchers.containsString(numero)));
+    mvc.perform(get("/api/v1/cartas/{id}/envio", id).session(comercial)).andExpect(status().isForbidden());
+
+    // una cuenta sin configurar o un destino vacío no envían nada
+    enviar(post("/api/v1/cartas/{id}/envios", id), master, """
+        {"cuenta": "quejas", "para": "ana@andina.pe", "asunto": "Carta", "texto": "Hola"}""", 422);
+    enviar(post("/api/v1/cartas/{id}/envios", id), master, """
+        {"cuenta": "administracion", "para": " ; ", "asunto": "Carta", "texto": "Hola"}""", 422);
+
+    enviar(post("/api/v1/cartas/{id}/envios", id), master, """
+        {"cuenta": "administracion", "para": "ana@andina.pe; calidad@andina.pe", "asunto": "%s", "texto": "Adjuntamos la carta."}"""
+        .formatted(numero), 200);
+    var captor = org.mockito.ArgumentCaptor.forClass(EnvioCorreo.Mensaje.class);
+    org.mockito.Mockito.verify(envio).enviar(org.mockito.ArgumentMatchers.eq("administracion"), captor.capture());
+    assertThat(captor.getValue().para()).isEqualTo("ana@andina.pe, calidad@andina.pe");
+    assertThat(captor.getValue().adjuntos()).singleElement().satisfies(a -> {
+      assertThat(a.nombre()).isEqualTo(numero + ".pdf");
+      assertThat(a.contenido()).isEqualTo(PDF);
+    });
+    mvc.perform(get("/api/v1/cartas").session(master))
+        .andExpect(jsonPath("$.contenido[0].enviadaA").value("ana@andina.pe, calidad@andina.pe"))
+        .andExpect(jsonPath("$.contenido[0].enviadaEn").exists());
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM bitacora WHERE accion = 'CARTA_ENVIADA'", Integer.class)).isEqualTo(1);
+
+    // eliminar: comercial no puede; con permiso se va la carta y sus envíos, y queda en la bitácora
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/cartas/{id}", id).session(comercial).with(csrf()))
+        .andExpect(status().isForbidden());
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/cartas/{id}", id).session(master).with(csrf()))
+        .andExpect(status().isNoContent());
+    mvc.perform(get("/api/v1/cartas/{id}/pdf", id).session(master)).andExpect(status().isNotFound());
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM cartas_envios", Integer.class)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM bitacora WHERE accion = 'CARTA_ELIMINADA'", Integer.class)).isEqualTo(1);
   }
 
   private List<String> registrarCertificados() throws Exception {
@@ -139,7 +177,7 @@ class CartasIT extends PruebaIntegracion {
         {"clienteId": "%s", "esquema": "SAE", "alcance": "Diseño y construcción de obras civiles",
          "fechaOtorgamiento": "%s", "fechaEmision": "%s", "fechaExpiracion": "%s", "motivo": "Prueba",
          "certificados": [{"norma": "ISO_37001", "edicion": "2025", "codigo": "PE-SAE-03820260111A"},
-                          {"norma": "ISO_9001", "edicion": "2015", "codigo": "PE-SAE-01020260112"}]}"""
+                          {"norma": "ISO_14001", "edicion": "2015", "codigo": "PE-SAE-01020260112"}]}"""
         .formatted(cliente, HOY.minusMonths(1), HOY.minusMonths(1), HOY.minusMonths(1).plusYears(3)), 201);
     return List.of(JsonPath.read(r, "$.certificados[0].id"), JsonPath.read(r, "$.certificados[1].id"));
   }

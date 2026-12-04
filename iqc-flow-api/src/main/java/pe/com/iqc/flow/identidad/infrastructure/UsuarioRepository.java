@@ -29,6 +29,14 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
       """)
   java.util.List<Usuario> activosConPermiso(UUID organizacionId, String permiso, EstadoUsuario estado);
 
+  @EntityGraph(attributePaths = {"roles", "roles.permisos"})
+  @Query("""
+      select distinct u from Usuario u join u.roles r
+      where u.organizacionId = :organizacionId and r.codigo = :rol and u.estado = :estado
+      order by u.nombre
+      """)
+  java.util.List<Usuario> activosConRol(UUID organizacionId, String rol, EstadoUsuario estado);
+
   @Query("""
       select u from Usuario u
       where u.organizacionId = :organizacionId

@@ -345,7 +345,7 @@ class BandejaIT extends PruebaIntegracion {
   }
 
   @Test
-  void reclasificaConLasReglasActualesSinPisarLoFijadoAManoNiPorLaIAYUsaLasCabecerasDelEml() throws Exception {
+  void reclasificaSinPisarLoFijadoAManoYUsaLasCabecerasDelEml() throws Exception {
     buzon.agregar("administracion", COTIZACION);
     buzon.agregar("administracion", BOLETIN);
     buzon.agregar("administracion", PAGO);
@@ -358,12 +358,12 @@ class BandejaIT extends PruebaIntegracion {
 
     mvc.perform(post("/api/v1/correos/bandeja/reclasificacion").session(iniciarSesion("certificados@iqcperu.com")).with(csrf())).andExpect(status().isForbidden());
     String respuesta = json(post("/api/v1/correos/bandeja/reclasificacion"), master, "", 200);
-    assertThat((Integer) JsonPath.read(respuesta, "$.revisados")).as("solo los de regla").isEqualTo(2);
-    assertThat((Integer) JsonPath.read(respuesta, "$.cambiaron")).isEqualTo(2);
+    assertThat((Integer) JsonPath.read(respuesta, "$.revisados")).as("los de regla y los de la IA; nunca el fijado a mano").isEqualTo(3);
+    assertThat((Integer) JsonPath.read(respuesta, "$.cambiaron")).isEqualTo(3);
     assertThat(tipoDe("Solicitud de cotización ISO 9001")).isEqualTo("COTIZACION");
     assertThat(tipoDe("Novedades de febrero")).as("solo lo delatan las cabeceras del .eml").isEqualTo("PUBLICIDAD");
     assertThat(tipoDe("Factura F001-23 pagada")).as("fijado a mano").isEqualTo("OTRO");
-    assertThat(tipoDe("Factura F001-24 pendiente")).as("fijado por la IA").isEqualTo("OTRO");
+    assertThat(tipoDe("Factura F001-24 pendiente")).as("lo de la IA se vuelve a decidir (aquí la IA está apagada: reglas)").isEqualTo("PAGO");
     assertThat(jdbc.queryForObject("SELECT estado FROM correos_recibidos WHERE asunto = 'Novedades de febrero'", String.class)).as("no toca el estado").isEqualTo("NUEVO");
     assertThat(jdbc.queryForObject("SELECT count(*) FROM bitacora WHERE accion = 'CORREOS_RECLASIFICADOS'", Integer.class)).isEqualTo(1);
 

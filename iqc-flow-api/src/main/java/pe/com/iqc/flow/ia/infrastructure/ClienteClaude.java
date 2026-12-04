@@ -4,6 +4,7 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component;
  *(ANTHROPIC_API_KEY), nunca en el código ni en un registro; sin ella, disponible() es false y nadie llama a nadie
  */
 @Component
+@ConditionalOnProperty(name = "iqc.ia.proveedor", havingValue = "claude")
 class ClienteClaude {
   private final String clave;
   private volatile AnthropicClient cliente;

@@ -71,6 +71,14 @@ class ConsultaClientesJpa implements ConsultaClientes {
 
   @Override
   @Transactional(readOnly = true)
+  public List<ContactoCorreo> contactosConCorreo(UUID clienteId) {
+    return contactos.findByClienteIdOrderByEsPrincipalDescNombreCompletoAsc(clienteId).stream()
+        .filter(c -> c.isActivo() && c.getCorreo() != null && !c.getCorreo().isBlank())
+        .map(c -> new ContactoCorreo(c.getNombreCompleto(), c.getCargo(), c.getCorreo(), c.isEsPrincipal())).toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public Set<UUID> idsDeResponsable(UUID organizacionId, UUID responsableId) {
     return Set.copyOf(clientes.idsDeResponsable(organizacionId, responsableId));
   }

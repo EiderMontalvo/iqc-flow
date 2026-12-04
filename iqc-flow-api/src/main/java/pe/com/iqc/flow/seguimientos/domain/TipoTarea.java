@@ -28,6 +28,10 @@ public class TipoTarea {
   @Column(nullable = false)
   private boolean activo;
 
+  /**rol que atiende las tareas automáticas de este tipo (código de rol); null: el responsable que indique quien la crea*/
+  @Column(name = "rol_responsable", length = 40)
+  private String rolResponsable;
+
   protected TipoTarea() {
   }
 
@@ -36,4 +40,5 @@ public class TipoTarea {
   public PrioridadTarea getPrioridadPorDefecto() { return prioridadPorDefecto; }
   public int getOrden() { return orden; }
   public boolean isActivo() { return activo; }
+  public String getRolResponsable() { return rolResponsable; }
 }

@@ -134,7 +134,7 @@ public final class AnalizadorLegado {
       LocalDate otorgamiento = fecha(f.get("fechaOtorgamiento"));
       certs.add(new Cert(id, f.get("idCliente"), codigo, norma.get()[0], norma.get()[1], estado, esquema, revision,
           ciclo, anio, otorgamiento != null ? otorgamiento : emision, emision, expiracion,
-          limpio(f.get("urlCertificado")), india, limpio(f.get("alcance")), fecha(f.get("fechaSeguimientoUno")),
+          limpio(f.get("urlCertificado")), india, alcanceLegible(limpio(f.get("alcance"))), fecha(f.get("fechaSeguimientoUno")),
           fecha(f.get("fechaSeguimientoDos")), "Ecuador".equalsIgnoreCase(limpio(f.get("pais"))),
           Objects.toString(f.get("fechaModificacion"), "")));
     }
@@ -330,6 +330,15 @@ public final class AnalizadorLegado {
     } catch (DateTimeParseException e) {
       return null;
     }
+  }
+
+  /**
+   *los alcances se copiaron de PDF y la ligadura «fi»/«fl» quedó como el carácter de control 0x1F («edi\u001Fcaciones»,
+   *«\u001Fexible»): se repone la ligadura («fl» solo antes de «exib», el único caso visto) y se quitan otros controles
+   */
+  static String alcanceLegible(String alcance) {
+    if (alcance == null) return null;
+    return alcance.replaceAll("\u001F(?=exib)", "fl").replace("\u001F", "fi").replaceAll("[\\p{Cntrl}&&[^\n\t]]", "");
   }
 
   private static String limpio(String valor) {

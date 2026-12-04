@@ -18,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.com.iqc.flow.buzones.BuzonesCorporativos;
 import pe.com.iqc.flow.compartido.bitacora.Bitacora;
 import pe.com.iqc.flow.compartido.bitacora.EntradaBitacora;
 import pe.com.iqc.flow.compartido.domain.ConflictoException;
@@ -25,10 +26,13 @@ import pe.com.iqc.flow.compartido.domain.RecursoNoEncontradoException;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
+import pe.com.iqc.flow.identidad.application.DtosIdentidad.EstadoBuzones;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.RolRespuesta;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudActualizarUsuario;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudAsignarRoles;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudCrearUsuario;
+import pe.com.iqc.flow.identidad.application.DtosIdentidad.SolicitudCrearUsuarioConBuzon;
+import pe.com.iqc.flow.identidad.application.DtosIdentidad.UsuarioConBuzonRespuesta;
 import pe.com.iqc.flow.identidad.application.DtosIdentidad.UsuarioRespuesta;
 import pe.com.iqc.flow.identidad.domain.CodigosRol;
 import pe.com.iqc.flow.identidad.domain.EstadoUsuario;
@@ -49,9 +53,11 @@ public class ServicioUsuarios {
   private final ActorActual actorActual;
   private final Bitacora bitacora;
   private final Clock reloj;
+  private final BuzonesCorporativos buzones;
 
   public ServicioUsuarios(UsuarioRepository usuarios, RolRepository roles, PasswordEncoder codificador,
-      ActorActual actorActual, Bitacora bitacora, Clock reloj) {
+      ActorActual actorActual, Bitacora bitacora, Clock reloj, BuzonesCorporativos buzones) {
+    this.buzones = buzones;
     this.usuarios = usuarios;
     this.roles = roles;
     this.codificador = codificador;
@@ -99,6 +105,38 @@ public class ServicioUsuarios {
         .entidad(ENTIDAD, usuario.getId())
         .estadoNuevo(instantanea(usuario)));
     return UsuarioRespuesta.de(usuario);
+  }
+
+  @PreAuthorize("hasAuthority('usuarios:gestionar')")
+  public EstadoBuzones estadoBuzones() {
+    return new EstadoBuzones(buzones.disponible() && actorActual.tienePermiso("buzones:crear"), buzones.dominio());
+  }
+
+  /**
+   *alta de una persona con su buzón: primero el correo en el servidor de correo (si se rechaza, no se crea nada) y luego el
+   *usuario con ese correo. Si el usuario no llega a crearse, se borra el buzón recién creado
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('usuarios:gestionar') and hasAuthority('buzones:crear')")
+  public UsuarioConBuzonRespuesta crearConBuzon(SolicitudCrearUsuarioConBuzon s) {
+    if (!buzones.disponible()) throw new ReglaNegocioException("BUZONES_NO_CONFIGURADOS", "La creación de correos no está configurada en el servidor.");
+    String local = BuzonesCorporativos.normalizarParteLocal(s.parteLocal());
+    if (!BuzonesCorporativos.PARTE_LOCAL.matcher(local).matches()) {
+      throw new ReglaNegocioException("PARTE_LOCAL_INVALIDA", "El correo solo puede llevar letras minúsculas, números y . _ - (de 2 a 40), por ejemplo ana.rios.");
+    }
+    String correo = local + "@" + buzones.dominio();
+    if (usuarios.existsByCorreo(correo)) throw new ConflictoException("CORREO_DUPLICADO", "Ya existe un usuario con el correo " + correo + ".");
+    PoliticaContrasena.validar(s.contrasenaInicial(), correo);
+    String clave = BuzonesCorporativos.contrasenaSegura();
+    buzones.crear(local, clave);
+    try {
+      UsuarioRespuesta usuario = crear(new SolicitudCrearUsuario(correo, s.nombre(), s.contrasenaInicial(), s.roles()));
+      bitacora.registrar(EntradaBitacora.accion("BUZON_CREADO").entidad(ENTIDAD, usuario.id()).estadoNuevo(Map.of("correo", correo)));
+      return new UsuarioConBuzonRespuesta(usuario, correo, clave);
+    } catch (RuntimeException e) {
+      try { buzones.eliminar(local); } catch (RuntimeException ignorada) { /* queda el aviso del error original */ }
+      throw e;
+    }
   }
 
   @Transactional

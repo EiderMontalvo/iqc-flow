@@ -132,7 +132,8 @@ class ExpedientesIT extends PruebaIntegracion {
     enviar(post("/api/v1/expedientes/" + id + "/decisiones"), iniciarSesion("jefe.tecnico@iqcperu.com"),
         "{\"tipo\": \"OTORGAMIENTO\", \"clasificacion\": \"CONFORME\", \"via\": \"DECISOR\", \"fechaDecision\": \"%s\", \"fundamento\": \"Informes conformes\", \"version\": 4}"
             .formatted(HOY), 201);
-    LocalDate certificacion = HOY.minusMonths(11);
+    // la 1ª vigilancia vence en 20 días, sea cual sea el día en que corra la prueba (antes «hace 11 meses» dependía del largo del mes)
+    LocalDate certificacion = HOY.plusDays(20).minusYears(1);
 
     mvc.perform(post("/api/v1/expedientes/{id}/certificacion", id).session(sesion).with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
@@ -144,9 +145,12 @@ class ExpedientesIT extends PruebaIntegracion {
         .andExpect(jsonPath("$.auditorias[0].fechaLimite").value(certificacion.plusYears(1).toString()))
         .andExpect(jsonPath("$.auditorias[0].advertencias[0]").value("Sin equipo auditor asignado."));
 
-    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE origen = 'AUTOMATIZACION'", Long.class))
+    // dos vigilancias y la recertificación, más la entrega que dejó la decisión de otorgamiento (ADR-052)
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE origen = 'AUTOMATIZACION' AND tipo_codigo = 'PROGRAMAR_AUDITORIA'", Long.class))
         .isEqualTo(3);
-    // La 1ª vigilancia vence en un mes: su tarea "Programar" queda para hoy (no en el pasado)
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE origen = 'AUTOMATIZACION' AND tipo_codigo = 'ENTREGA_CERTIFICADOS'", Long.class))
+        .isEqualTo(1);
+    // La 1ª vigilancia vence en 20 días: su tarea "Programar" (60 días antes) queda para hoy, no en el pasado
     assertThat(jdbc.queryForObject("SELECT fecha_limite FROM tareas_seguimiento WHERE clave_deduplicacion LIKE '%vigilancia:1'",
         LocalDate.class)).isEqualTo(HOY);
     mvc.perform(post("/api/v1/expedientes/{id}/certificacion", id).session(sesion).with(csrf())
@@ -161,6 +165,23 @@ class ExpedientesIT extends PruebaIntegracion {
         .andExpect(jsonPath("$.porEstado.EN_EMISION").value(1))
         .andExpect(jsonPath("$.vigilanciasProximas30Dias").value(1))
         .andExpect(jsonPath("$.auditoriasSinEquipo").value(2));
+
+    // Seguimientos que avanzan solos (ADR-052): programar la vigilancia cierra «Programar…» y crea «Ejecutar…» para su fecha
+    String ficha = mvc.perform(get("/api/v1/expedientes/{id}", id).session(sesion)).andReturn().getResponse().getContentAsString();
+    String vigilancia = JsonPath.read(ficha, "$.auditorias[0].id");
+    int version = JsonPath.read(ficha, "$.auditorias[0].version");
+    LocalDate inicio = HOY.plusDays(10);
+    enviar(patch("/api/v1/expedientes/" + id + "/auditorias/" + vigilancia), sesion,
+        "{\"fechaInicioPlan\": \"%s\", \"fechaFinPlan\": \"%s\", \"version\": %d}".formatted(inicio, inicio.plusDays(1), version), 200);
+    assertThat(jdbc.queryForObject("SELECT estado FROM tareas_seguimiento WHERE clave_deduplicacion = ?", String.class,
+        "expediente:" + id + ":vigilancia:1")).isEqualTo("COMPLETADA");
+    assertThat(jdbc.queryForObject("SELECT notas_resultado FROM tareas_seguimiento WHERE clave_deduplicacion = ?", String.class,
+        "expediente:" + id + ":vigilancia:1")).startsWith("Se programó la 1ª vigilancia");
+    assertThat(jdbc.queryForObject("SELECT fecha_limite FROM tareas_seguimiento WHERE clave_deduplicacion = ?", LocalDate.class,
+        "auditoria:" + vigilancia + ":ejecutar")).isEqualTo(inicio);
+    // volver a guardar la auditoría no duplica nada
+    enviar(patch("/api/v1/expedientes/" + id + "/auditorias/" + vigilancia), sesion, "{\"notas\": \"Confirmada\", \"version\": %d}".formatted(version + 1), 200);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE clave_deduplicacion LIKE 'auditoria:%'", Long.class)).isEqualTo(1);
   }
 
   @Test
@@ -226,7 +247,7 @@ class ExpedientesIT extends PruebaIntegracion {
     enviar(post("/api/v1/aliados-comerciales"), sesion, "{\"codigo\": \"JC\", \"nombre\": \"Otro\"}", 409);
 
     String cuerpo = "{\"clienteId\": \"%s\", \"esquema\": \"SAE\", \"tipoServicio\": \"AMPLIACION\", "
-        + "\"normas\": [{\"norma\": \"ISO_9001\", \"edicion\": \"2015\"}], \"aliadoId\": \"%s\"}";
+        + "\"normas\": [{\"norma\": \"ISO_14001\", \"edicion\": \"2015\"}], \"aliadoId\": \"%s\"}";
     mvc.perform(post("/api/v1/expedientes").session(sesion).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content(cuerpo.formatted(clienteId, aliado)))
         .andExpect(status().isCreated())
@@ -234,12 +255,16 @@ class ExpedientesIT extends PruebaIntegracion {
         .andExpect(jsonPath("$.comisionPorcentaje").value(10.0));
   }
 
+  /**con SAE, normas que SAE emite (V24); con los demás esquemas, las de siempre*/
   private String expediente(String esquema, String tipo) {
+    String normas = "SAE".equals(esquema) ? """
+        [{"norma": "ISO_37001", "edicion": "2025"}, {"norma": "ISO_14001", "edicion": "2015"}]""" : """
+        [{"norma": "ISO_45001", "edicion": "2018"}, {"norma": "ISO_9001", "edicion": "2015"}]""";
     return """
         {"clienteId": "%s", "esquema": "%s", "tipoServicio": "%s",
-         "normas": [{"norma": "ISO_45001", "edicion": "2018"}, {"norma": "ISO_9001", "edicion": "2015"}],
+         "normas": %s,
          "alcance": "Construcción de obras civiles", "sedes": ["%s"], "numeroContrato": "001-2026"}
-        """.formatted(clienteId, esquema, tipo, sedeId);
+        """.formatted(clienteId, esquema, tipo, normas.strip(), sedeId);
   }
 
   private String auditor(String nombre, String roles, String normas) throws Exception {

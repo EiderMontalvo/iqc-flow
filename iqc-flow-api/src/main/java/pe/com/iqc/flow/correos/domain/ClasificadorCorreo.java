@@ -19,8 +19,14 @@ import pe.com.iqc.flow.correos.TipoCorreo;
  *
  *<p><b>Cómo se decide</b> (en este orden):
  *<ol>
+ *<li>Un aviso de correo no entregado (remitente MAILER-DAEMON o postmaster, o asunto de rebote) es REBOTE, sin más.
+ *<li>Un correo con frases de phishing en el asunto («confirm your email», «lose access», «password expiration», «su cuenta será
+ *suspendida»…), o que pone la dirección del propio buzón en el asunto con urgencia, es SOSPECHOSO, salvo que lo envíe un cliente.
+ *<li>Las direcciones de correo se quitan del texto antes de buscar palabras: «quejas@iqcperu.net» en el asunto no es una queja.
  *<li>Cada tipo suma puntos: una palabra en el asunto pesa 3, en un adjunto 2 y en el cuerpo 1 (hasta 3); una frase muy específica del
- *asunto pesa 5; una regla de dominio del remitente pesa 6.
+ *asunto (o del texto, si es una frase `fuerte`, como «hoja de reclamación») pesa 5; una regla de dominio del remitente pesa 6.
+ *<li>La cuenta que recibe da contexto: lo que llega a un buzón temático (quejas@, apelaciones@) suma {@value #PESO_CUENTA} a su tipo
+ *solo si el correo ya tiene alguna señal de ese tipo; sin ninguna, no suma. No se aplica a los envíos masivos.
  *<li>PUBLICIDAD solo gana si llega a {@value #UMBRAL} puntos y le saca al mejor de los otros tipos al menos {@value #MARGEN_PUBLICIDAD}.
  *Por eso un correo masivo con una señal fuerte de otro tipo (una alerta automática de un organismo, una regla de dominio) se queda con
  *ese tipo. Además, si otro tipo ya tiene una palabra en el asunto, PUBLICIDAD necesita al menos una señal de contenido (oferta, emoji,
@@ -39,6 +45,7 @@ public final class ClasificadorCorreo {
   private static final int PESO_CUERPO = 1;
   private static final int TOPE_CUERPO = 3;
   private static final int PESO_DOMINIO = 6;
+  private static final int PESO_CUENTA = 2;
   private static final int UMBRAL = 3;
   private static final int MARGEN_PUBLICIDAD = 2;
   /**solo se analiza el principio del cuerpo: lo importante está arriba y así el costo no crece con correos enormes*/
@@ -52,9 +59,38 @@ public final class ClasificadorCorreo {
    */
   private static final Map<TipoCorreo, Reglas> REGLAS = new EnumMap<>(TipoCorreo.class);
 
+  /**buzones temáticos: el nombre de la cuenta (iqc.correo.cuentas.<nombre>) que recibe y el tipo que sugiere*/
+  private static final Map<String, TipoCorreo> CUENTAS_TEMATICAS = Map.of(
+      "quejas", TipoCorreo.RECLAMO, "reclamos", TipoCorreo.RECLAMO, "reclamaciones", TipoCorreo.RECLAMO, "apelaciones", TipoCorreo.APELACION);
+
+  /**rebotes: avisos del servidor de que un correo no se pudo entregar*/
+  private static final Pattern REMITENTE_DE_REBOTE = Pattern.compile("^(?:mailer-daemon|postmaster|mail-daemon)@", Pattern.CASE_INSENSITIVE);
+  private static final List<String> ASUNTOS_DE_REBOTE = List.of("undelivered mail returned to sender", "mail delivery failed", "delivery status notification (failure",
+      "delivery status notification (delay", "undeliverable", "returned mail", "failure notice", "delivery has failed", "message not delivered", "no se pudo entregar",
+      "no se puede entregar", "mensaje no entregado", "devolucion de correo", "error de entrega");
+
+  /**
+   *phishing: frases del asunto que suplantan al hosting o a la propia empresa para robar la contraseña del buzón. Las de `fuertes` bastan
+   *solas; las `debiles` («action required») necesitan otra señal, por ejemplo la dirección del propio buzón en el asunto
+   */
+  private static final List<String> PHISHING_FUERTES = List.of("confirm your email", "confirm your account", "lose access", "will be suspended", "temporarily suspended",
+      "will be deactivated", "will be terminated", "password expir", "email verification required", "verify your email", "verify your account", "security vulnerability",
+      "mailbox is full", "mailbox full", "storage is full", "quota exceeded", "unusual sign-in", "unusual activity", "your account has been", "proforma invoice",
+      "new order no", "payment advice", "su cuenta sera suspendida", "tu cuenta sera suspendida", "su cuenta sera desactivada", "tu cuenta vence", "su cuenta vence",
+      "verifique su cuenta", "verifica tu cuenta", "actualice su contrasena", "actualiza tu contrasena", "su buzon esta lleno", "tu buzon esta lleno", "confirme su correo",
+      "confirma tu correo");
+  private static final List<String> PHISHING_DEBILES = List.of("action required", "immediate attention", "immediate action", "urgent", "reminder", "notification",
+      "accion requerida", "atencion inmediata", "urgente");
+  private static final Pattern CORREO_EN_TEXTO = Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+");
+
+  /**publicidad por el remitente: el nombre de la casilla (marketing@, boletin@…) o un dominio de vendedores de bases de datos*/
+  private static final Pattern CASILLA_DE_MARKETING = Pattern.compile("^(?:marketing|mkt|boletin|boletines|newsletter|news|promo\\w*|ofertas|mailing|noticias|comunicaciones)@",
+      Pattern.CASE_INSENSITIVE);
+  private static final List<String> DOMINIOS_PUBLICITARIOS = List.of("basededatos", "directorioempresas", "surveymonkey");
+
   /**el remitente (su dominio) ya dice de qué trata; con `palabras`, solo si el correo menciona alguna. Pesa más que cualquier palabra suelta*/
   private static final List<ReglaDominio> REGLAS_DOMINIO = List.of(
-      new ReglaDominio("iafcertsearch.org", TipoCorreo.CERTIFICADO, List.of()),
+      // iafcertsearch.org ya no va aquí: sus «Email Guard» son códigos de acceso a la cuenta de IQC, no consultas de certificados
       new ReglaDominio("gob.pe", TipoCorreo.CERTIFICADO,
           List.of("fiscalizacion posterior", "validacion*", "verificacion*", "autenticidad", "validar", "verificar")));
 
@@ -69,9 +105,12 @@ public final class ClasificadorCorreo {
   /**ofertas y captación: en el asunto o el cuerpo*/
   private static final List<String> FRASES_COMERCIALES_ASUNTO = List.of("por solo s/", "oferta*", "descuento*", "promocion*", "demo gratis", "gratis", "base de datos de empresas",
       "haz crecer tus ventas", "reclutamiento de personal", "canastas navidenas", "tecnologia italiana", "aprovecha", "no te lo pierdas", "ultimos dias", "webinar",
-      "escribenos por whatsapp", "suscribete", "cupon*", "black friday", "cyber");
+      "escribenos por whatsapp", "suscribete", "cupon*", "black friday", "cyber", "base de datos de empresa*", "bases de datos de empresa*", "base empresarial",
+      "nuevos clientes", "mas clientes", "conseguir clientes", "captar clientes", "tus ventas", "sus ventas", "crecer tu negocio", "crecer su negocio",
+      "impulsar tu negocio", "impulsar su negocio", "terceriza*", "compramos tu vehiculo", "regalos publicitarios", "precios de temporada", "contesta la encuesta",
+      "contesta:", "solo hoy", "solo por hoy");
   private static final List<String> FRASES_COMERCIALES_CUERPO = List.of("por solo s/", "oferta*", "descuento*", "promocion*", "demo gratis", "gratis", "base de datos de empresas",
-      "escribenos por whatsapp", "contactanos", "pide tu demo", "ver catalogo");
+      "escribenos por whatsapp", "contactanos", "pide tu demo", "ver catalogo", "base de datos de empresa*", "nuevos clientes", "mas clientes");
   private static final List<String> ADJUNTOS_PROMOCIONALES = List.of("brochure", "catalogo", "flyer", "promo*", "oferta*");
   private static final Pattern PREGUNTA_DE_VENTA = Pattern.compile("(?:tu|su|vuestra) (?:empresa|negocio|equipo)\\b[^?]*\\?");
   private static final Pattern GRITO = Pattern.compile("[!¡]");
@@ -83,27 +122,41 @@ public final class ClasificadorCorreo {
         List.of(),
         List.of("cotiz*", "presupuesto*", "precio*", "costo*", "tarifa*", "solicitud de certificacion", "deseamos certificar", "queremos certificar", "interesad*",
             "propuesta economica"),
-        List.of("solicitud", "cotiz*", "requerimiento", "proforma")));
+        List.of("solicitud", "cotiz*", "requerimiento", "proforma"),
+        List.of()));
     REGLAS.put(TipoCorreo.PAGO, new Reglas(
         List.of("pago*", "factura*", "comprobante*", "voucher", "deposito*", "transferencia*", "detraccion*", "boleta*", "cobranza*", "abono*", "recibo*"),
         List.of(),
         List.of("factura*", "pago*", "voucher", "deposito*", "transferencia*", "detraccion*", "constancia de pago", "cuenta bancaria", "cancelar la factura", "comprobante de pago"),
-        List.of("voucher", "factura*", "comprobante*", "pago*", "deposito*", "detraccion*")));
+        List.of("voucher", "factura*", "comprobante*", "pago*", "deposito*", "detraccion*"),
+        List.of()));
     REGLAS.put(TipoCorreo.AUDITORIA, new Reglas(
         List.of("auditoria*", "vigilancia*", "cronograma*", "plan de auditoria", "etapa 1", "etapa 2", "reprogramacion", "reprogramar", "no conformidad*", "hallazgo*"),
         List.of(),
         List.of("auditoria*", "auditor", "auditores", "vigilancia*", "cronograma*", "etapa 1", "etapa 2", "programar", "no conformidad*", "acciones correctivas"),
-        List.of("plan de auditoria", "informe de auditoria", "cronograma*", "acciones correctivas", "no conformidad*")));
+        List.of("plan de auditoria", "informe de auditoria", "cronograma*", "acciones correctivas", "no conformidad*"),
+        List.of()));
     REGLAS.put(TipoCorreo.CERTIFICADO, new Reglas(
         List.of("certificado*", "codigo de verificacion", "verificacion de certificado", "duplicado", "constancia de certificacion", "vigencia"),
         List.of("fiscalizacion posterior", "validacion de certificado", "verificacion de certificado", "autenticidad del certificado"),
         List.of("certificado*", "codigo qr", "codigo de verificacion", "verificar", "vigencia", "no aparece", "correccion de datos", "error en el certificado"),
-        List.of("certificado*")));
+        List.of("certificado*"),
+        List.of()));
     REGLAS.put(TipoCorreo.RECLAMO, new Reglas(
-        List.of("reclamo*", "queja*", "disconform*", "inconform*", "insatisf*", "denuncia*", "apelacion*", "apelar", "mala atencion", "mal servicio"),
-        List.of(),
-        List.of("reclamo*", "queja*", "molest*", "inconform*", "insatisf*", "demora*", "indecopi", "apelacion*", "inaceptable", "mala atencion", "exijo", "no hemos recibido"),
-        List.of("reclamo*", "queja*", "apelacion*")));
+        List.of("reclamo*", "reclamacion*", "queja*", "disconform*", "inconform*", "insatisf*", "denuncia*", "mala atencion", "mal servicio"),
+        List.of("hoja de reclamacion", "libro de reclamaciones"),
+        List.of("reclamo*", "reclamacion*", "queja*", "molest*", "inconform*", "insatisf*", "demora*", "indecopi", "inaceptable", "mala atencion", "exijo",
+            "no hemos recibido"),
+        List.of("reclamo*", "reclamacion*", "queja*"),
+        // la «Hoja de reclamación virtual» del formulario de la web llega con un asunto sin sentido («[your-subject]»): se reconoce por el texto
+        List.of("hoja de reclamacion", "libro de reclamaciones")));
+    REGLAS.put(TipoCorreo.APELACION, new Reglas(
+        List.of("apelacion*", "apelar", "apelo", "impugnacion*", "impugnar", "reconsideracion"),
+        List.of("recurso de apelacion", "apelacion de la decision", "solicitud de apelacion"),
+        List.of("apelacion*", "apelar", "apelamos", "impugn*", "reconsideracion", "decision de certificacion", "decision del organismo", "no estamos de acuerdo con la decision",
+            "revisar la decision", "revision de la decision"),
+        List.of("apelacion*", "impugnacion*"),
+        List.of("recurso de apelacion", "interponer apelacion", "interponemos apelacion", "presentar apelacion", "presentamos apelacion")));
   }
 
   private ClasificadorCorreo() {
@@ -111,11 +164,16 @@ public final class ClasificadorCorreo {
 
   /**
    *remitenteEsCliente: el remitente es un contacto de un cliente registrado; masivo: sus cabeceras son de envío masivo;
-   *remitente: su dirección (para las reglas por dominio), puede ser nula
+   *remitente: su dirección (para las reglas por dominio), puede ser nula; cuenta: el nombre de la cuenta que lo recibió (quejas,
+   *apelaciones, comercial…), puede ser nula
    */
-  public record Entrada(String asunto, String texto, List<String> nombresAdjuntos, boolean remitenteEsCliente, boolean masivo, String remitente) {
+  public record Entrada(String asunto, String texto, List<String> nombresAdjuntos, boolean remitenteEsCliente, boolean masivo, String remitente, String cuenta) {
     public Entrada {
       nombresAdjuntos = nombresAdjuntos == null ? List.of() : List.copyOf(nombresAdjuntos);
+    }
+
+    public Entrada(String asunto, String texto, List<String> nombresAdjuntos, boolean remitenteEsCliente, boolean masivo, String remitente) {
+      this(asunto, texto, nombresAdjuntos, remitenteEsCliente, masivo, remitente, null);
     }
 
     public Entrada(String asunto, String texto, List<String> nombresAdjuntos, boolean remitenteEsCliente) {
@@ -128,10 +186,16 @@ public final class ClasificadorCorreo {
   }
 
   public static Clasificacion clasificar(Entrada entrada) {
+    if (esRebote(entrada)) return new Clasificacion(TipoCorreo.REBOTE, "Aviso de correo no entregado");
+    if (!entrada.remitenteEsCliente()) {
+      List<String> phishing = phishing(entrada.asunto());
+      if (!phishing.isEmpty()) return new Clasificacion(TipoCorreo.SOSPECHOSO, "Parece phishing: " + String.join(", ", phishing));
+    }
     Texto asunto = new Texto(entrada.asunto());
     Texto cuerpo = new Texto(entrada.texto() == null || entrada.texto().length() <= CUERPO_MAXIMO ? entrada.texto() : entrada.texto().substring(0, CUERPO_MAXIMO));
     Texto adjuntos = new Texto(String.join(" | ", entrada.nombresAdjuntos()));
     String dominio = dominio(entrada.remitente());
+    TipoCorreo deLaCuenta = entrada.cuenta() == null || entrada.masivo() ? null : CUENTAS_TEMATICAS.get(entrada.cuenta().toLowerCase(Locale.ROOT));
     int umbral = entrada.remitenteEsCliente() ? UMBRAL - 1 : UMBRAL;
 
     TipoCorreo ganador = null;
@@ -143,7 +207,10 @@ public final class ClasificadorCorreo {
       TipoCorreo tipo = regla.getKey();
       Reglas r = regla.getValue();
       int enAsunto = puntos(r.asunto(), asunto, PESO_ASUNTO, Integer.MAX_VALUE, encontradas, "asunto") + puntos(r.asuntoFuerte(), asunto, PESO_ASUNTO_FUERTE, Integer.MAX_VALUE, encontradas, "asunto");
-      int total = enAsunto + puntos(r.adjuntos(), adjuntos, PESO_ADJUNTO, Integer.MAX_VALUE, encontradas, "adjunto") + puntos(r.cuerpo(), cuerpo, PESO_CUERPO, TOPE_CUERPO, encontradas, "texto");
+      int total = enAsunto + puntos(r.adjuntos(), adjuntos, PESO_ADJUNTO, Integer.MAX_VALUE, encontradas, "adjunto") + puntos(r.cuerpo(), cuerpo, PESO_CUERPO, TOPE_CUERPO, encontradas, "texto")
+          + puntos(r.fuerte(), cuerpo, PESO_ASUNTO_FUERTE, 1, encontradas, "texto");
+      // el buzón solo refuerza lo que el correo ya insinúa: sin ninguna señal propia no suma (ni le sube la vara a la publicidad)
+      if (tipo == deLaCuenta && total > 0) { total += PESO_CUENTA; encontradas.add("llegó al buzón de " + entrada.cuenta().toLowerCase(Locale.ROOT)); }
       total += porDominio(tipo, dominio, asunto, cuerpo, encontradas);
       if (tipo == TipoCorreo.CERTIFICADO) total += verificacionDeCertificado(asunto, cuerpo, encontradas);
       if (total > mejor || (total == mejor && enAsunto > mejorEnAsunto)) {
@@ -185,9 +252,35 @@ public final class ClasificadorCorreo {
     contenido += puntos(FRASES_COMERCIALES_CUERPO, cuerpo, PESO_CUERPO, TOPE_CUERPO, pistas, "texto");
     contenido += puntos(ADJUNTOS_PROMOCIONALES, adjuntos, PESO_ADJUNTO, 1, pistas, "adjunto");
     if (tieneEmoji(e.asunto())) { contenido += 2; pistas.add("emoji en el asunto"); }
+    if (e.remitente() != null && CASILLA_DE_MARKETING.matcher(e.remitente().strip()).find()) { contenido += 3; pistas.add("remitente de marketing"); }
+    String dominio = dominio(e.remitente());
+    if (dominio != null && DOMINIOS_PUBLICITARIOS.stream().anyMatch(dominio::contains)) { contenido += 3; pistas.add("dominio publicitario"); }
     if (esGrito(e.asunto())) { contenido += 2; pistas.add("asunto en mayúsculas con signos"); }
     if (cabeceras + contenido >= 1 && PREGUNTA_DE_VENTA.matcher(asunto.normal()).find()) { contenido += PESO_ASUNTO; pistas.add("pregunta de venta en el asunto"); }
     return new Publicidad(cabeceras + contenido, contenido, pistas);
+  }
+
+  /**aviso de no entregado: por el remitente (MAILER-DAEMON, postmaster) o por el asunto*/
+  private static boolean esRebote(Entrada e) {
+    if (e.remitente() != null && REMITENTE_DE_REBOTE.matcher(e.remitente().strip()).find()) return true;
+    String asunto = normalizar(e.asunto());
+    return !asunto.isEmpty() && ASUNTOS_DE_REBOTE.stream().anyMatch(asunto::contains);
+  }
+
+  /**
+   *las pistas de phishing del asunto (vacío si no lo parece): una frase fuerte basta; una débil cuenta solo si además el asunto trae una
+   *dirección de correo (la del propio buzón, típico de estos ataques: «Action Required … [ quejas@iqcperu.net ]»)
+   */
+  private static List<String> phishing(String asuntoOriginal) {
+    String asunto = normalizar(asuntoOriginal);
+    if (asunto.isEmpty()) return List.of();
+    List<String> pistas = new ArrayList<>();
+    PHISHING_FUERTES.stream().filter(asunto::contains).findFirst().ifPresent(f -> pistas.add("«" + f + "» en el asunto"));
+    if (pistas.isEmpty() && asuntoOriginal != null && CORREO_EN_TEXTO.matcher(asuntoOriginal).find()) {
+      PHISHING_DEBILES.stream().filter(asunto::contains).findFirst()
+          .ifPresent(f -> { pistas.add("«" + f + "» en el asunto"); pistas.add("la dirección del buzón en el asunto"); });
+    }
+    return pistas;
   }
 
   /**`contenido` son los puntos que vienen de lo que dice el correo (no de sus cabeceras ni de la frase de baja)*/
@@ -274,10 +367,14 @@ public final class ClasificadorCorreo {
 
   /**un texto ya normalizado y partido en palabras, para no repetirlo por cada regla*/
   private record Texto(String normal, List<String> palabras) {
-    Texto(String original) { this(normalizar(original), NormalizadorTextoCorreo.palabras(normalizar(original))); }
+    Texto(String original) { this(normalizar(sinCorreos(original)), NormalizadorTextoCorreo.palabras(normalizar(sinCorreos(original)))); }
+
+    /**sin direcciones de correo: «quejas@iqcperu.net» no debe contar como la palabra «queja»*/
+    private static String sinCorreos(String texto) { return texto == null ? null : CORREO_EN_TEXTO.matcher(texto).replaceAll(" "); }
   }
 
-  private record Reglas(List<String> asunto, List<String> asuntoFuerte, List<String> cuerpo, List<String> adjuntos) {
+  /**fuerte: frases tan específicas que, en el texto, pesan como en el asunto (cuentan una sola vez)*/
+  private record Reglas(List<String> asunto, List<String> asuntoFuerte, List<String> cuerpo, List<String> adjuntos, List<String> fuerte) {
   }
 
   private record ReglaDominio(String dominio, TipoCorreo tipo, List<String> palabras) {

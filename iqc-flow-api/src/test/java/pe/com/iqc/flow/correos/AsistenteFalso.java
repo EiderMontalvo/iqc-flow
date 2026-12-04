@@ -32,7 +32,12 @@ public class AsistenteFalso implements AsistenteCorreos {
 
   @Override public boolean disponible() { return disponible; }
 
-  @Override public Optional<TipoCorreo> clasificar(String asunto, String texto) { llamadas.add("clasificar"); return tipo; }
+  public volatile ParaClasificar ultimoParaClasificar;
+
+  @Override public Optional<TipoPropuesto> clasificar(ParaClasificar correo) {
+    llamadas.add("clasificar"); ultimoParaClasificar = correo;
+    return tipo.map(t -> new TipoPropuesto(t, "IA: motivo de prueba"));
+  }
 
   @Override public Optional<Resumen> resumir(String asunto, String texto) { llamadas.add("resumir"); return resumen; }
 

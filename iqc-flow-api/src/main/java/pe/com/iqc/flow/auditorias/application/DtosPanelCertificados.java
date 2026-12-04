@@ -25,8 +25,13 @@ public final class DtosPanelCertificados {
   /**VIGENTE: emitido y dentro de su fecha; POR_VENCER: vence en los próximos días indicados; VENCIDO: ya expiró*/
   public enum Vigencia { VIGENTE, POR_VENCER, VENCIDO, SIN_FECHA }
 
+  /**orden: RECIENTES (últimos registrados primero, por defecto), EMISION (fecha de emisión) o VENCIMIENTO (próximos a vencer)*/
   public record FiltroCertificados(String texto, String esquema, String norma, String pais, Certificado.Estado estado,
-      Vigencia vigencia, Integer diasPorVencer) {
+      Vigencia vigencia, Integer diasPorVencer, String orden) {
+    public FiltroCertificados(String texto, String esquema, String norma, String pais, Certificado.Estado estado, Vigencia vigencia,
+        Integer diasPorVencer) {
+      this(texto, esquema, norma, pais, estado, vigencia, diasPorVencer, null);
+    }
   }
 
   /**vigentes incluye a los que están por vencer; retirados incluye los anulados (cancelados)*/
@@ -113,6 +118,14 @@ public final class DtosPanelCertificados {
   }
 
   /**pais nulo vuelve a la marca del país del cliente*/
+  /**estado: EMITIDO, SUSPENDIDO o RETIRADO (se muestra como «Anulado»); el motivo queda en la bitácora*/
+  public record SolicitudEstado(@NotNull Certificado.Estado estado, @NotBlank @Size(max = 500) String motivo, @NotNull Long version) {
+  }
+
+  /**eliminar un certificado: desaparece del panel y de la consulta pública; el motivo queda en la bitácora*/
+  public record SolicitudEliminacion(@NotBlank @Size(max = 500) String motivo, @NotNull Long version) {
+  }
+
   public record SolicitudMarca(@Size(min = 2, max = 2) String pais, @NotBlank @Size(max = 500) String motivo,
       @NotNull Long version) {
   }

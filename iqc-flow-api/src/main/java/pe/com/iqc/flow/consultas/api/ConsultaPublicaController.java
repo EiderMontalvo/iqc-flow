@@ -51,6 +51,14 @@ public class ConsultaPublicaController {
     return servicio.verificar(portal, documento, codigo);
   }
 
+  @GetMapping("/titular")
+  @Operation(summary = "Todos los certificados de un titular, solo con su documento; tipo EMPRESA o PERSONA, o sin tipo para buscar en ambos")
+  public ServicioConsultaPublica.Titular titular(@PathVariable String portal, @RequestParam(required = false) String tipo, @RequestParam String documento,
+      HttpServletRequest solicitud) {
+    limitar(solicitud);
+    return servicio.porTitular(portal, tipo, documento);
+  }
+
   @GetMapping("/certificados/{id}/pdf")
   public ResponseEntity<byte[]> pdf(@PathVariable String portal, @PathVariable UUID id, HttpServletRequest solicitud) {
     limitar(solicitud);

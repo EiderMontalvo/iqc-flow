@@ -62,6 +62,12 @@ public class ServicioAuditorias {
   private final Bitacora bitacora;
   private final Clock reloj;
 
+  /**los seguimientos que avanzan solos con el ciclo (ADR-052); por setter para no alargar el constructor*/
+  private CadenaSeguimientos cadena;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setCadena(CadenaSeguimientos cadena) { this.cadena = cadena; }
+
   public ServicioAuditorias(AuditoriaRepository auditorias, DeclaracionConflictoRepository declaraciones,
       ExpedienteRepository expedientes,
       ServicioExpedientes servicioExpedientes, PresentadorExpedientes presentador, ConsultaAuditores auditores,
@@ -95,6 +101,7 @@ public class ServicioAuditorias {
         ServicioExpedientes.limpio(s.notas()));
     auditorias.saveAndFlush(auditoria);
     registrar("AUDITORIA_CREADA", auditoria, null);
+    cadena.auditoriaPlanificada(e, auditoria);
     return respuesta(e, auditoria);
   }
 
@@ -111,6 +118,7 @@ public class ServicioAuditorias {
       a.cancelar(s.motivoCancelacion().trim());
       auditorias.flush();
       registrar("AUDITORIA_CANCELADA", a, s.motivoCancelacion().trim());
+      cadena.auditoriaCancelada(e, a);
       return respuesta(e, a);
     }
     a.planificar(
@@ -135,6 +143,8 @@ public class ServicioAuditorias {
     }
     auditorias.flush();
     registrar("AUDITORIA_ACTUALIZADA", a, null);
+    if (a.getEstado() == EstadoAuditoria.EJECUTADA && s.fechaRealInicio() != null) cadena.auditoriaEjecutada(e, a);
+    else cadena.auditoriaPlanificada(e, a);
     return respuesta(e, a);
   }
 

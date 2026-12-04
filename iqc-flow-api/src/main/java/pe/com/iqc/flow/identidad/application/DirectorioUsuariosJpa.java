@@ -55,6 +55,18 @@ class DirectorioUsuariosJpa implements DirectorioUsuarios {
         .map(DirectorioUsuariosJpa::resumir).toList();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public List<UsuarioResumen> activosConRol(UUID organizacionId, String rol) {
+    return usuarios.activosConRol(organizacionId, rol, EstadoUsuario.ACTIVO).stream().map(DirectorioUsuariosJpa::resumir).toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public java.util.Set<String> roles(UUID usuarioId) {
+    return usuarios.findConPermisosById(usuarioId).map(Usuario::codigosRoles).orElse(java.util.Set.of());
+  }
+
   private static UsuarioResumen resumir(Usuario usuario) {
     return new UsuarioResumen(usuario.getId(), usuario.getNombre(), usuario.getCorreo(), usuario.estaActivo(),
         usuario.permisos());

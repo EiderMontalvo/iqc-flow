@@ -95,18 +95,37 @@ class AsistenteIT extends PruebaIntegracion {
   }
 
   @Test
-  void alRecibirCorreosLaIaSoloMiraLoQueLasReglasNoSupieronYSoloSiEstaEncendida() throws Exception {
+  void alRecibirCorreosLaIaDecideConContextoSalvoLosRebotesYSoloSiEstaEncendida() throws Exception {
     buzon.agregar("comercial", CorreosDePrueba.correo("alguien@gmail.com", "Consulta rara", "Buen día, gracias.", "<r1@gmail.com>"));
     sincronizar();
     assertThat(asistente.llamadas).as("apagada: el correo no sale del servidor").isEmpty();
 
     encenderIa();
-    buzon.agregar("comercial", CorreosDePrueba.correo("otro@gmail.com", "Otra consulta rara", "Hola, buenas tardes.", "<r2@gmail.com>"));
+    // aunque las reglas lo reconozcan (cotización), decide la IA, con lo que dijeron las reglas como pista
+    buzon.agregar("comercial", CorreosDePrueba.correo("otro@gmail.com", "Solicitud de cotización", "Hola, buenas tardes.", "<r2@gmail.com>"));
     sincronizar();
     assertThat(asistente.llamadas).containsExactly("clasificar");
+    assertThat(asistente.ultimoParaClasificar.cuenta()).isEqualTo("comercial");
+    assertThat(asistente.ultimoParaClasificar.remitente()).isEqualTo("otro@gmail.com");
+    assertThat(asistente.ultimoParaClasificar.tipoReglas()).isEqualTo(TipoCorreo.COTIZACION);
     String lista = json(get("/api/v1/correos/bandeja?tamano=100"), master, null, 200);
-    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Otra consulta rara')].tipo").get(0)).isEqualTo("RECLAMO");
-    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Otra consulta rara')].origenTipo").get(0)).isEqualTo("IA");
+    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Solicitud de cotización')].tipo").get(0)).isEqualTo("RECLAMO");
+    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Solicitud de cotización')].origenTipo").get(0)).isEqualTo("IA");
+
+    // un rebote lo deciden las reglas, sin gastar en la IA
+    asistente.llamadas.clear();
+    buzon.agregar("comercial", CorreosDePrueba.correo("MAILER-DAEMON@servidor-ejemplo.com", "Mail delivery failed: returning message to sender", "No entregado.",
+        "<r3@servidor-ejemplo.com>"));
+    sincronizar();
+    assertThat(asistente.llamadas).isEmpty();
+
+    // si la IA no responde, quedan las reglas
+    asistente.tipo = java.util.Optional.empty();
+    buzon.agregar("comercial", CorreosDePrueba.correo("otra@gmail.com", "Voucher del pago", "Adjunto el depósito.", "<r4@gmail.com>"));
+    sincronizar();
+    lista = json(get("/api/v1/correos/bandeja?tamano=100"), master, null, 200);
+    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Voucher del pago')].tipo").get(0)).isEqualTo("PAGO");
+    assertThat(JsonPath.<List<String>>read(lista, "$.contenido[?(@.asunto=='Voucher del pago')].origenTipo").get(0)).isEqualTo("REGLA");
   }
 
   @Test

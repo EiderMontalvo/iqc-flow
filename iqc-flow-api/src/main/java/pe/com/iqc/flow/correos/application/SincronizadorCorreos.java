@@ -10,21 +10,16 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import pe.com.iqc.flow.clientes.ConsultaClientes;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.infrastructure.BloqueoDistribuido;
-import pe.com.iqc.flow.correos.AsistenteCorreos;
-import pe.com.iqc.flow.organizaciones.ParametroOrganizacion;
-import pe.com.iqc.flow.organizaciones.ParametrosOrganizacion;
 import pe.com.iqc.flow.correos.TipoCorreo;
 import pe.com.iqc.flow.correos.application.BuzonCorreo.CorreoCrudo;
 import pe.com.iqc.flow.correos.application.BuzonCorreo.Lectura;
 import pe.com.iqc.flow.correos.application.BuzonCorreo.SolicitudLectura;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoCuenta;
 import pe.com.iqc.flow.correos.domain.ClasificadorCorreo;
-import pe.com.iqc.flow.correos.domain.ClasificadorCorreo.Clasificacion;
 import pe.com.iqc.flow.correos.domain.MensajeLeido;
 import pe.com.iqc.flow.correos.domain.OrigenTipo;
 import pe.com.iqc.flow.correos.infrastructure.AnalizadorMime;
@@ -49,20 +44,18 @@ public class SincronizadorCorreos {
   private final RepositorioCorreos repositorio;
   private final ConsultaClientes clientes;
   private final ServicioOrganizaciones organizaciones;
-  private final ObjectProvider<AsistenteCorreos> asistente;
-  private final ParametrosOrganizacion parametros;
+  private final DecisorTipoCorreo decisor;
   private final BloqueoDistribuido bloqueo;
   private final PropiedadesCorreo propiedades;
   private final Clock reloj;
 
   public SincronizadorCorreos(BuzonCorreo buzon, RepositorioCorreos repositorio, ConsultaClientes clientes, ServicioOrganizaciones organizaciones,
-      ObjectProvider<AsistenteCorreos> asistente, ParametrosOrganizacion parametros, BloqueoDistribuido bloqueo, PropiedadesCorreo propiedades, Clock reloj) {
+      DecisorTipoCorreo decisor, BloqueoDistribuido bloqueo, PropiedadesCorreo propiedades, Clock reloj) {
     this.buzon = buzon;
     this.repositorio = repositorio;
     this.clientes = clientes;
     this.organizaciones = organizaciones;
-    this.asistente = asistente;
-    this.parametros = parametros;
+    this.decisor = decisor;
     this.bloqueo = bloqueo;
     this.propiedades = propiedades;
     this.reloj = reloj;
@@ -120,16 +113,11 @@ public class SincronizadorCorreos {
     MensajeLeido mensaje = AnalizadorMime.leer(correo.eml(), ahora);
     if (correo.soloEncabezado()) mensaje = mensaje.conTexto(TEXTO_ENORME, true);
     Optional<UUID> cliente = clientes.clientePorCorreoDeContacto(organizacion, mensaje.remitenteCorreo());
-    Clasificacion clasificacion = ClasificadorCorreo.clasificar(new ClasificadorCorreo.Entrada(mensaje.asunto(), mensaje.texto(),
-        mensaje.adjuntos().stream().map(MensajeLeido.Adjunto::nombre).toList(), cliente.isPresent(), mensaje.masivo(), mensaje.remitenteCorreo()));
-    TipoCorreo tipo = clasificacion.tipo();
-    OrigenTipo origen = OrigenTipo.REGLA;
-    String motivo = clasificacion.motivo();
-    // La IA solo mira lo que las reglas no supieron clasificar, y solo si la organización la encendió: si no, el correo no sale del servidor
-    if (tipo == TipoCorreo.OTRO && parametros.activo(organizacion, ParametroOrganizacion.IA_HABILITADA)) {
-      Optional<TipoCorreo> propuesto = asistente.getIfAvailable(() -> AsistenteCorreos.NINGUNO).clasificar(mensaje.asunto(), mensaje.texto());
-      if (propuesto.isPresent()) { tipo = propuesto.get(); origen = OrigenTipo.IA; motivo = "Propuesto por el asistente"; }
-    }
+    DecisorTipoCorreo.Decision d = decisor.decidir(organizacion, new DecisorTipoCorreo.Correo(cuenta, mensaje.remitenteCorreo(), cliente.isPresent(),
+        mensaje.masivo(), mensaje.adjuntos().stream().map(MensajeLeido.Adjunto::nombre).toList(), mensaje.asunto(), mensaje.texto()));
+    TipoCorreo tipo = d.tipo();
+    OrigenTipo origen = d.origen();
+    String motivo = d.motivo();
     return repositorio.guardar(new NuevoCorreo(organizacion, cuenta, uidValidity, correo.uid(), mensaje, correo.eml().length, tipo, origen, motivo, cliente.orElse(null)),
         correo.eml()).isPresent();
   }

@@ -136,9 +136,10 @@ class ClasificadorCorreoTest {
 
   @Test
   void unCorreoMasivoConUnaSenalFuerteDeOtroTipoSeQuedaConEseTipo() {
-    // alerta automática de una plataforma de certificados: viaja con cabeceras masivas y frase de baja, pero el dominio manda
-    assertThat(tipo("Email Guard - IAF", "Your query was registered. Unsubscribe here.", "noreply@iafcertsearch.org", true, false)).isEqualTo(TipoCorreo.CERTIFICADO);
-    assertThat(tipo("Email Guard - IAF", "", "alertas@mail.iafcertsearch.org", true, false)).as("también desde un subdominio").isEqualTo(TipoCorreo.CERTIFICADO);
+    // pedido de validación de una entidad pública enviado por su sistema (cabeceras masivas y frase de baja): el dominio manda
+    assertThat(tipo("Validación de certificado ISO", "Para dejar de recibir avisos, darse de baja aquí.", "mesa@entidad-ejemplo.gob.pe", true, false))
+        .isEqualTo(TipoCorreo.CERTIFICADO);
+    assertThat(tipo("Fiscalización posterior", "", "alertas@sistema.entidad-ejemplo.gob.pe", true, false)).as("también desde un subdominio").isEqualTo(TipoCorreo.CERTIFICADO);
     // un aviso de factura con cabeceras de lista no es publicidad: otro tipo ya tiene una palabra en el asunto y no hay oferta
     assertThat(tipo("Factura electrónica F001-889", "Para dejar de recibir estos avisos, haz clic abajo.", "no-reply@facturacion-ejemplo.pe", true, false)).isEqualTo(TipoCorreo.PAGO);
     // y la publicidad que se disfraza de certificado sigue siendo publicidad
@@ -161,7 +162,8 @@ class ClasificadorCorreoTest {
 
   @Test
   void verificarSinUnCertificadoNoEsCertificado() {
-    assertThat(tipo("Verifique su cuenta", "Haga clic aquí para continuar.", "seguridad@banco-falso-ejemplo.com", false, false)).isEqualTo(TipoCorreo.OTRO);
+    // «Verifique su cuenta» de un desconocido no es un certificado: es phishing
+    assertThat(tipo("Verifique su cuenta", "Haga clic aquí para continuar.", "seguridad@banco-falso-ejemplo.com", false, false)).isEqualTo(TipoCorreo.SOSPECHOSO);
     assertThat(tipo("Validar datos", "", "x@empresa-ejemplo.pe", false, false)).isEqualTo(TipoCorreo.OTRO);
   }
 
@@ -190,8 +192,8 @@ class ClasificadorCorreoTest {
   void elMotivoDeLaPublicidadYDelDominioDicenPorQue() {
     var publicidad = ClasificadorCorreo.clasificar(new Entrada("Pide tu demo gratis hoy", "", List.of(), false, true, "a@b-ejemplo.pe"));
     assertThat(publicidad.motivo()).startsWith("Parece publicidad");
-    var dominio = ClasificadorCorreo.clasificar(new Entrada("Aviso", "", List.of(), false, false, "x@iafcertsearch.org"));
-    assertThat(dominio.motivo()).contains("remitente de iafcertsearch.org");
+    var dominio = ClasificadorCorreo.clasificar(new Entrada("Aviso de verificación", "", List.of(), false, false, "x@entidad-ejemplo.gob.pe"));
+    assertThat(dominio.motivo()).contains("remitente de gob.pe");
   }
 
   @Test
@@ -199,5 +201,84 @@ class ClasificadorCorreoTest {
     assertThat(ClasificadorCorreo.clasificar(new Entrada("Solicitud de cotización", "", List.of(), false)).tipo()).isEqualTo(TipoCorreo.COTIZACION);
     assertThat(tipo("Hola", "Buen día", "sin-arroba", false, false)).isEqualTo(TipoCorreo.OTRO);
     assertThat(tipo(null, null, null, false, false)).isEqualTo(TipoCorreo.OTRO);
+  }
+
+  // ─── Casos de los buzones reales de quejas@ y apelaciones@ (30/11/2026), con dominios de ejemplo ───
+
+  private static ClasificadorCorreo.Clasificacion en(String cuenta, String asunto, String texto, String remitente, boolean masivo, boolean cliente) {
+    return ClasificadorCorreo.clasificar(new Entrada(asunto, texto, List.of(), cliente, masivo, remitente, cuenta));
+  }
+
+  @Test
+  void losAvisosDeNoEntregadoSonRebotes() {
+    assertThat(en("quejas", "Mail delivery failed: returning message to sender", "This message was created automatically by mail delivery software.",
+        "Mailer-Daemon@servidor-ejemplo.com", false, false).tipo()).isEqualTo(TipoCorreo.REBOTE);
+    assertThat(en("apelaciones", "Undelivered Mail Returned to Sender", "", "MAILER-DAEMON@relay-ejemplo.net", false, false).tipo()).isEqualTo(TipoCorreo.REBOTE);
+    assertThat(en("comercial", "Delivery Status Notification (Failure)", "", "avisos@proveedor-ejemplo.com", false, false).tipo()).as("por el asunto").isEqualTo(TipoCorreo.REBOTE);
+  }
+
+  @Test
+  void elPhishingQueSuplantaAlBuzonEsSospechoso() {
+    assertThat(en("quejas", "Action Required: Confirm Your Email or Lose Access [ quejas@empresa-ejemplo.net ]", "", "support@aleatorio-ejemplo.com", false, false).tipo())
+        .isEqualTo(TipoCorreo.SOSPECHOSO);
+    assertThat(en("quejas", "Reminder: Please Confirm quejas@empresa-ejemplo.net to Continue®", "Su buzón", "support@empresa-ejemplo.net", false, false).tipo())
+        .as("antes salía RECLAMO por «quejas» en la dirección").isEqualTo(TipoCorreo.SOSPECHOSO);
+    assertThat(en("apelaciones", "empresa-ejemplo.net Server Password Expiration Notification.", "", "support@aleatorio-ejemplo.com", false, false).tipo())
+        .isEqualTo(TipoCorreo.SOSPECHOSO);
+    assertThat(en("quejas", "URGENT: Critical (empresa-ejemplo.net) Security Vulnerability - Immediate Action", "", "noreply@empresa-ejemplo.net", false, false).tipo())
+        .isEqualTo(TipoCorreo.SOSPECHOSO);
+    assertThat(en("quejas", "Tu cuenta vence el 16_10_2026", "", "prop@pay.aleatorio-ejemplo.org", false, false).tipo()).isEqualTo(TipoCorreo.SOSPECHOSO);
+    assertThat(en("quejas", "New order no. 1568", "", "support@aleatorio-ejemplo.net", false, false).tipo()).isEqualTo(TipoCorreo.SOSPECHOSO);
+    // un cliente que escribe «urgente» con una dirección en el asunto no es phishing
+    assertThat(en("comercial", "Urgente: copia a gerencia@cliente-ejemplo.pe de la factura", "Adjunto el voucher del pago.", "pagos@cliente-ejemplo.pe", false, true).tipo())
+        .isEqualTo(TipoCorreo.PAGO);
+  }
+
+  @Test
+  void unaDireccionDeCorreoNoCuentaComoPalabra() {
+    assertThat(en(null, "Alta de la cuenta quejas@empresa-ejemplo.net", "Datos de acceso.", "it@empresa-ejemplo.net", false, false).tipo()).isNotEqualTo(TipoCorreo.RECLAMO);
+  }
+
+  @Test
+  void laHojaDeReclamacionDeLaWebEsReclamoAunqueElAsuntoNoDigaNada() {
+    var c = en("quejas", "IQC PERÚ «[your-subject]»", "HOJA DE RECLAMACIÓN VIRTUAL - IQC\nDATOS DE LA EMPRESA\n---\nDetalle: el certificado llegó con errores.",
+        "admin@empresa-ejemplo.com", false, false);
+    assertThat(c.tipo()).isEqualTo(TipoCorreo.RECLAMO);
+    assertThat(c.motivo()).contains("hoja de reclamacion");
+  }
+
+  @Test
+  void elBuzonTematicoAyudaPeroNoBastaSolo() {
+    // a quejas@, con una sola señal débil en el texto: es queja
+    assertThat(en("quejas", "Servicio del auditor", "La demora en la entrega del informe nos perjudicó.", "gerencia@empresa-cliente-ejemplo.pe", false, false).tipo())
+        .isEqualTo(TipoCorreo.RECLAMO);
+    // el mismo correo a comercial@ no llega al umbral
+    assertThat(en("comercial", "Servicio del auditor", "La demora en la entrega del informe nos perjudicó.", "gerencia@empresa-cliente-ejemplo.pe", false, false).tipo())
+        .isEqualTo(TipoCorreo.OTRO);
+    // a quejas@ sin ninguna señal: que lo decida una persona
+    assertThat(en("quejas", "Consulta", "Buenas tardes.", "persona@correo-ejemplo.pe", false, false).tipo()).isEqualTo(TipoCorreo.OTRO);
+    // un envío masivo no se beneficia del buzón
+    assertThat(en("quejas", "Novedades", "Gracias por tu demora en responder.", "info@lista-ejemplo.com", true, false).tipo()).isNotEqualTo(TipoCorreo.RECLAMO);
+  }
+
+  @Test
+  void laApelacionVaAparteDelReclamo() {
+    assertThat(en("apelaciones", "Recurso de apelación - decisión de certificación", "Presentamos apelación contra la decisión del organismo.", "legal@cliente-ejemplo.pe",
+        false, false).tipo()).isEqualTo(TipoCorreo.APELACION);
+    assertThat(en("comercial", "Apelación", "No estamos de acuerdo con la decisión de suspender el certificado.", "legal@cliente-ejemplo.pe", false, false).tipo())
+        .isEqualTo(TipoCorreo.APELACION);
+    assertThat(en("apelaciones", "Consulta sobre la decisión", "Queremos revisar la decisión de certificación.", "legal@cliente-ejemplo.pe", false, false).tipo())
+        .as("buzón de apelaciones + una señal").isEqualTo(TipoCorreo.APELACION);
+    assertThat(en("quejas", "Reclamo por mala atención", "Presentamos queja.", "x@cliente-ejemplo.pe", false, false).tipo()).isEqualTo(TipoCorreo.RECLAMO);
+  }
+
+  @Test
+  void laPublicidadDeLosBuzonesTematicosNoEsQuejaNiApelacion() {
+    assertThat(en("apelaciones", " Base de Datos de Empresas Perú para atraer más clientes", "", "t.ramiro@basededatosempresas2.ejemplo.com", false, false).tipo())
+        .isEqualTo(TipoCorreo.PUBLICIDAD);
+    assertThat(en("comercial", "4 Excel de Base de Datos de EmpresasPerú - Consiga nuevos clientes en Perú", "", "ivanna@bases-ejemplo.com", false, false).tipo())
+        .as("antes salía OTRO").isEqualTo(TipoCorreo.PUBLICIDAD);
+    assertThat(en("quejas", "Compramos tu vehículo HOY — Pago inmediato", "", "marketing@aleatorio-ejemplo.org", false, false).tipo()).isEqualTo(TipoCorreo.PUBLICIDAD);
+    assertThat(en("apelaciones", "Contesta: Perú Top Brands 2026", "", "member@surveymonkeyuser.com", false, false).tipo()).isEqualTo(TipoCorreo.PUBLICIDAD);
   }
 }

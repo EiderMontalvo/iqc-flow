@@ -20,6 +20,11 @@ public interface CertificadoRepository extends JpaRepository<Certificado, UUID>,
 
   List<Certificado> findByExpedienteIdOrderByNormaCodigoAscCreadoEnAsc(UUID expedienteId);
 
+  /**al eliminar un certificado, los que lo sustituyeron dejan de apuntar a él*/
+  @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+  @Query("update Certificado c set c.reemplazaId = null where c.reemplazaId = :id")
+  int soltarReemplazo(UUID id);
+
   Optional<Certificado> findByIdAndExpedienteId(UUID id, UUID expedienteId);
 
   /**otro certificado activo (en preparación o vigente) con el mismo código para la misma norma*/

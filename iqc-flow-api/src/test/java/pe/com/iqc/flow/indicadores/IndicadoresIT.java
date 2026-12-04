@@ -38,7 +38,7 @@ class IndicadoresIT extends PruebaIntegracion {
     // Emitido hace un mes y vence dentro de tres: suma una emisión y un vencimiento
     enviar(post("/api/v1/certificados/registro-directo"), """
         {"clienteId": "%s", "esquema": "SAE", "alcance": "Obras", "fechaOtorgamiento": "%s", "fechaEmision": "%s",
-         "fechaExpiracion": "%s", "motivo": "Prueba", "certificados": [{"norma": "ISO_9001", "edicion": "2015", "codigo": "PE-SAE-09920260111"}]}"""
+         "fechaExpiracion": "%s", "motivo": "Prueba", "certificados": [{"norma": "ISO_14001", "edicion": "2015", "codigo": "PE-SAE-09920260111"}]}"""
         .formatted(cliente, HOY.minusMonths(1), HOY.minusMonths(1), HOY.plusMonths(3)), 201);
 
     String mesVence = YearMonth.from(HOY.plusMonths(3)).toString(), mesEmite = YearMonth.from(HOY.minusMonths(1)).toString();
@@ -50,7 +50,7 @@ class IndicadoresIT extends PruebaIntegracion {
         .andExpect(jsonPath("$.certificados.emisionesPorMes", hasSize(12)))
         .andExpect(jsonPath("$.certificados.emisionesPorMes[11].clave").value(YearMonth.from(HOY).toString()))
         .andExpect(jsonPath("$.certificados.emisionesPorMes[?(@.clave == '%s')].cantidad".formatted(mesEmite)).value(1))
-        .andExpect(jsonPath("$.certificados.vigentesPorNorma[0].clave").value("ISO_9001"))
+        .andExpect(jsonPath("$.certificados.vigentesPorNorma[0].clave").value("ISO_14001"))
         .andExpect(jsonPath("$.certificados.vigentesPorNorma[0].cantidad").value(1))
         .andExpect(jsonPath("$.certificados.vigentesPorEsquema[0].clave").value("SAE"))
         .andExpect(jsonPath("$.clientes.porEstado[0].clave").value("ACTIVO"))

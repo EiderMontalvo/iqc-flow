@@ -27,6 +27,7 @@ class CertificadosPersonalesIT extends PruebaIntegracion {
   void preparar() throws Exception {
     crearUsuario("certificados@iqcperu.com", false, CodigosRol.CERTIFICADOS);
     crearUsuario("comercial@iqcperu.com", false, CodigosRol.COMERCIAL);
+    crearUsuario("master.aviso@iqcperu.com", false, CodigosRol.MASTER);
     certificados = iniciarSesion("certificados@iqcperu.com");
     comercial = iniciarSesion("comercial@iqcperu.com");
   }
@@ -78,6 +79,11 @@ class CertificadosPersonalesIT extends PruebaIntegracion {
     assertThat(((Number) JsonPath.read(corregido, "$.duracionHoras")).doubleValue()).isEqualTo(24.0);
     enviar(post("/api/v1/certificados-personales/" + id + "/anulacion"), certificados,
         "{\"motivo\": \"Emitido por error\", \"version\": 1}", 200);
+    // MASTER recibe el aviso: quién lo anuló, cuál y el motivo
+    var aviso = jdbc.queryForMap("SELECT n.titulo, n.cuerpo FROM notificaciones n JOIN usuarios_roles ur ON ur.usuario_id = n.destinatario_usuario_id "
+        + "JOIN roles r ON r.id = ur.rol_id WHERE r.codigo = 'MASTER' AND n.tipo = 'CERTIFICADO_PERSONAL_ANULADO' LIMIT 1");
+    assertThat((String) aviso.get("titulo")).isEqualTo("Certificado personal anulado: IQC/PE/ABM9002");
+    assertThat((String) aviso.get("cuerpo")).contains("anuló el certificado IQC/PE/ABM9002").contains("«Emitido por error»").contains("DNI 45678912");
     mvc.perform(get("/api/v1/certificados-personales/resumen").session(certificados))
         .andExpect(jsonPath("$[0].codigoPais").value("PE"))
         .andExpect(jsonPath("$[0].emitidos").value(1))

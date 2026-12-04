@@ -61,7 +61,7 @@ class PdfBoxGeneradorCertificado implements GeneradorPdfCertificado {
         dibujo.accept(new ContextoPdf(documento, lienzo, fuentes, recursos));
       }
       documento.getDocumentInformation().setTitle(titulo);
-      documento.getDocumentInformation().setCreator("IQC Flow");
+      documento.getDocumentInformation().setCreator("IQC Core");
       ByteArrayOutputStream salida = new ByteArrayOutputStream();
       documento.save(salida);
       return salida.toByteArray();

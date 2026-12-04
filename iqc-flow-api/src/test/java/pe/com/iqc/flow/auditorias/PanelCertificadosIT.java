@@ -35,6 +35,8 @@ class PanelCertificadosIT extends PruebaIntegracion {
   private String clientePeru;
   private String clienteEcuador;
 
+  @org.springframework.beans.factory.annotation.Autowired pe.com.iqc.flow.certificaciones.application.PublicadorCertificados publicador;
+
   @BeforeEach
   void preparar() throws Exception {
     crearUsuario("gerencia@iqcperu.com", false, CodigosRol.MASTER);
@@ -84,7 +86,7 @@ class PanelCertificadosIT extends PruebaIntegracion {
     enviar(post("/api/v1/certificados/registro-directo"), master, registro(clientePeru, "INACAL", HOY.minusYears(2),
         HOY.plusDays(30), null, "PE-INA-00220230511", "ISO_45001", "2018", null), 201);
     enviar(post("/api/v1/certificados/registro-directo"), master, registro(clienteEcuador, "SAE", HOY.minusYears(1),
-        HOY.plusYears(2), null, "PE-SAE-00320240211", "ISO_9001", "2015", null), 201);
+        HOY.plusYears(2), null, "PE-SAE-00320240211", "ISO_14001", "2015", null), 201);
 
     mvc.perform(get("/api/v1/certificados").session(master))
         .andExpect(jsonPath("$.totalElementos").value(3));
@@ -120,9 +122,70 @@ class PanelCertificadosIT extends PruebaIntegracion {
   }
 
   @Test
+  void elEstadoSeCambiaAManoConMotivoYSoloEntreEstadosPermitidos() throws Exception {
+    String r = enviar(post("/api/v1/certificados/registro-directo"), master, registro(clientePeru, "INACAL",
+        HOY.minusYears(1), HOY.plusYears(2), null, "PE-INA-00920240211", "ISO_9001", "2015", null), 201);
+    String id = JsonPath.read(r, "$.certificados[0].id");
+    String ruta = "/api/v1/certificados/" + id + "/estado";
+    // sin motivo no; quien no gestiona certificados tampoco
+    enviar(put(ruta), master, "{\"estado\": \"SUSPENDIDO\", \"motivo\": \" \", \"version\": 0}", 400);
+    enviar(put(ruta), comercial, "{\"estado\": \"SUSPENDIDO\", \"motivo\": \"x\", \"version\": 0}", 403);
+    // emitido → suspendido → emitido → anulado (RETIRADO) → emitido
+    String[][] pasos = {{"SUSPENDIDO", "0"}, {"EMITIDO", "1"}, {"RETIRADO", "2"}, {"EMITIDO", "3"}};
+    for (String[] paso : pasos) {
+      String c = enviar(put(ruta), master, "{\"estado\": \"%s\", \"motivo\": \"Corrección\", \"version\": %s}".formatted(paso[0], paso[1]), 200);
+      assertThat((String) JsonPath.read(c, "$.estado")).isEqualTo(paso[0]);
+    }
+    // a borrador no se pasa a mano
+    mvc.perform(put(ruta).session(master).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"estado\": \"BORRADOR\", \"motivo\": \"x\", \"version\": 4}"))
+        .andExpect(jsonPath("$.codigo").value("CAMBIO_DE_ESTADO_NO_PERMITIDO"));
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM bitacora WHERE accion = 'CERTIFICADO_ESTADO_CAMBIADO'", Integer.class)).isEqualTo(4);
+  }
+
+  @Test
+  void eliminarUnCertificadoLoQuitaDelPanelDeLaConsultaYSuExpedienteDeRegistroDirecto() throws Exception {
+    crearUsuario("master2@iqcperu.com", false, CodigosRol.MASTER);
+    String r = enviar(post("/api/v1/certificados/registro-directo"), master, registro(clientePeru, "INACAL",
+        HOY.minusYears(1), HOY.plusYears(2), HOY.plusMonths(3), "PE-INA-07720240211", "ISO_9001", "2015", subir("CERTIFICADO_PDF", PDF)), 201);
+    String id = JsonPath.read(r, "$.certificados[0].id");
+    String expediente = JsonPath.read(r, "$.expedienteId");
+    int version = JsonPath.read(r, "$.certificados[0].version");
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE sujeto_id = ?::uuid AND estado = 'PENDIENTE'",
+        Integer.class, expediente)).isPositive();
+    publicador.publicar(false);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM consultas_pe.certificados_publicos WHERE id = ?::uuid", Integer.class, id)).isOne();
+
+    String ruta = "/api/v1/certificados/" + id + "/eliminacion";
+    enviar(post(ruta), master, "{\"motivo\": \" \", \"version\": 0}", 400);
+    enviar(post(ruta), comercial, "{\"motivo\": \"Error de tipeo\", \"version\": 0}", 403);
+    enviar(post(ruta), master, "{\"motivo\": \"Error de tipeo\", \"version\": 7}", 409);
+    mvc.perform(post(ruta).session(master).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"motivo\": \"Error de tipeo en el código\", \"version\": %d}".formatted(version))).andExpect(status().isNoContent());
+
+    mvc.perform(get("/api/v1/certificados/{id}", id).session(master)).andExpect(status().isNotFound());
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM certificados WHERE id = ?::uuid", Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM certificados_pdf", Integer.class)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM publicaciones_certificados WHERE certificado_id = ?::uuid", Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM consultas_pe.certificados_publicos WHERE id = ?::uuid", Integer.class, id)).isZero();
+    // el expediente solo existía para guardar el certificado: se va con sus vigilancias y sus seguimientos abiertos
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM expedientes WHERE id = ?::uuid", Integer.class, expediente)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE sujeto_id = ?::uuid AND estado = 'PENDIENTE'",
+        Integer.class, expediente)).isZero();
+    assertThat(jdbc.queryForObject("SELECT motivo FROM bitacora WHERE accion = 'CERTIFICADO_ELIMINADO'", String.class))
+        .isEqualTo("Error de tipeo en el código");
+    assertThat(jdbc.queryForObject("""
+        SELECT count(*) FROM notificaciones n JOIN usuarios u ON u.id = n.destinatario_usuario_id
+        WHERE n.tipo = 'CERTIFICADO_ELIMINADO' AND u.correo = 'master2@iqcperu.com'""", Integer.class)).isOne();
+    // el código queda libre para registrarlo bien
+    enviar(post("/api/v1/certificados/registro-directo"), master, registro(clientePeru, "INACAL",
+        HOY.minusYears(1), HOY.plusYears(2), null, "PE-INA-07720240211", "ISO_9001", "2015", null), 201);
+  }
+
+  @Test
   void elPdfSeVersionaYLaMarcaSePuedeElegirAMano() throws Exception {
     String r = enviar(post("/api/v1/certificados/registro-directo"), master, registro(clienteEcuador, "SAE",
-        HOY.minusYears(1), HOY.plusYears(2), null, "PE-SAE-00420240211", "ISO_9001", "2015", null), 201);
+        HOY.minusYears(1), HOY.plusYears(2), null, "PE-SAE-00420240211", "ISO_14001", "2015", null), 201);
     String id = JsonPath.read(r, "$.certificados[0].id");
     assertThat((Boolean) JsonPath.read(r, "$.certificados[0].tienePdf")).isFalse();
 

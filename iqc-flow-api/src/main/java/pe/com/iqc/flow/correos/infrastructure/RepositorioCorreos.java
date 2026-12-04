@@ -63,7 +63,7 @@ public class RepositorioCorreos {
 
   /**criterios ya resueltos para la consulta (las fechas son instantes: el servicio aplica la zona horaria)*/
   public record Criterios(String cuenta, TipoCorreo tipo, EstadoCorreo estado, String texto, Instant desde, Instant hastaExclusivo, boolean sinAtender, UUID responsableId,
-      boolean incluirPublicidad) {
+      boolean incluirPublicidad, boolean soloNoDeseados) {
   }
 
   /**guarda el correo y su .eml; vacío si ya estaba (mismo UID o mismo Message-ID en la cuenta)*/
@@ -119,7 +119,8 @@ public class RepositorioCorreos {
     p.put("org", org);
     if (c.cuenta() != null) { donde.append(" AND cuenta = :cuenta"); p.put("cuenta", c.cuenta()); }
     if (c.tipo() != null) { donde.append(" AND tipo = :tipo"); p.put("tipo", c.tipo().name()); }
-    else if (!c.incluirPublicidad()) donde.append(" AND tipo <> 'PUBLICIDAD'"); // la publicidad no ensucia la bandeja: solo sale si se pide
+    else if (c.soloNoDeseados()) donde.append(" AND tipo IN ").append(TipoCorreo.NO_DESEADOS_SQL);
+    else if (!c.incluirPublicidad()) donde.append(" AND tipo NOT IN ").append(TipoCorreo.NO_DESEADOS_SQL); // lo no deseado no ensucia la bandeja: solo sale si se pide
     if (c.estado() != null) { donde.append(" AND estado = :estado"); p.put("estado", c.estado().name()); }
     if (c.sinAtender()) donde.append(" AND estado IN ('NUEVO', 'EN_CURSO')");
     if (c.responsableId() != null) { donde.append(" AND responsable_id = :responsable"); p.put("responsable", c.responsableId()); }
@@ -205,46 +206,53 @@ public class RepositorioCorreos {
             rs.getString("message_id"), rs.getObject("correo_recibido_id", UUID.class), rs.getObject("enviado_por", UUID.class), instante(rs, "enviado_en"))).list();
   }
 
-  /**cuántos NUEVO hay por cuenta y por tipo, cuántos EN_CURSO y cuánta PUBLICIDAD sin atender; los tres primeros no cuentan la PUBLICIDAD*/
+  /**
+   *cuántos NUEVO hay por cuenta y por tipo, cuántos EN_CURSO y cuánto correo no deseado sin atender (publicidad, rebotes y sospechosos,
+   *en `publicidad`); los tres primeros no cuentan lo no deseado
+   */
   public record Conteo(long enCurso, long publicidad, Map<String, Long> nuevosPorCuenta, Map<String, Long> nuevosPorTipo) {
   }
 
   public Conteo contar(UUID org) {
     Map<String, Long> porCuenta = new LinkedHashMap<>(), porTipo = new LinkedHashMap<>();
-    jdbc.sql("SELECT cuenta, tipo, count(*) AS n FROM correos_recibidos WHERE organizacion_id = :org AND estado = 'NUEVO' AND tipo <> 'PUBLICIDAD' GROUP BY cuenta, tipo ORDER BY cuenta, tipo")
+    jdbc.sql("SELECT cuenta, tipo, count(*) AS n FROM correos_recibidos WHERE organizacion_id = :org AND estado = 'NUEVO' AND tipo NOT IN " + TipoCorreo.NO_DESEADOS_SQL
+        + " GROUP BY cuenta, tipo ORDER BY cuenta, tipo")
         .param("org", org).query((rs, i) -> {
           porCuenta.merge(rs.getString("cuenta"), rs.getLong("n"), Long::sum);
           porTipo.merge(rs.getString("tipo"), rs.getLong("n"), Long::sum);
           return null;
         }).list();
-    long enCurso = jdbc.sql("SELECT count(*) FROM correos_recibidos WHERE organizacion_id = :org AND estado = 'EN_CURSO' AND tipo <> 'PUBLICIDAD'").param("org", org).query(Long.class).single();
-    long publicidad = jdbc.sql("SELECT count(*) FROM correos_recibidos WHERE organizacion_id = :org AND tipo = 'PUBLICIDAD' AND estado IN ('NUEVO', 'EN_CURSO')").param("org", org)
+    long enCurso = jdbc.sql("SELECT count(*) FROM correos_recibidos WHERE organizacion_id = :org AND estado = 'EN_CURSO' AND tipo NOT IN " + TipoCorreo.NO_DESEADOS_SQL).param("org", org).query(Long.class).single();
+    long publicidad = jdbc.sql("SELECT count(*) FROM correos_recibidos WHERE organizacion_id = :org AND tipo IN " + TipoCorreo.NO_DESEADOS_SQL
+        + " AND estado IN ('NUEVO', 'EN_CURSO')").param("org", org)
         .query(Long.class).single();
     return new Conteo(enCurso, publicidad, porCuenta, porTipo);
   }
 
-  /**pasa a DESCARTADO la PUBLICIDAD que está NUEVO (nunca la que alguien ya tomó); devuelve cuántas*/
+  /**pasa a DESCARTADO lo no deseado (publicidad, rebotes, sospechosos) que está NUEVO (nunca lo que alguien ya tomó); devuelve cuántos*/
   public int descartarPublicidadNueva(UUID org) {
-    return jdbc.sql("UPDATE correos_recibidos SET estado = 'DESCARTADO', version = version + 1, actualizado_en = now() WHERE organizacion_id = :org AND tipo = 'PUBLICIDAD' AND estado = 'NUEVO'")
+    return jdbc.sql("UPDATE correos_recibidos SET estado = 'DESCARTADO', version = version + 1, actualizado_en = now() WHERE organizacion_id = :org AND tipo IN "
+        + TipoCorreo.NO_DESEADOS_SQL + " AND estado = 'NUEVO'")
         .param("org", org).update();
   }
 
   /**lo que hace falta para volver a clasificar un correo con reglas: su texto, los nombres de sus adjuntos y el remitente*/
-  public record Reclasificable(UUID id, String remitenteCorreo, String asunto, String texto, List<String> nombresAdjuntos, TipoCorreo tipo) {
+  public record Reclasificable(UUID id, String cuenta, String remitenteCorreo, String asunto, String texto, List<String> nombresAdjuntos, TipoCorreo tipo,
+      OrigenTipo origen) {
   }
 
-  /**los correos cuyo tipo lo puso una regla (nunca los que fijó una persona o la IA), en orden de id y después del último ya visto*/
+  /**los correos cuyo tipo lo puso una regla o la IA (nunca los que fijó una persona), en orden de id y después del último ya visto*/
   public List<Reclasificable> reclasificables(UUID org, UUID despuesDe, int limite) {
-    return jdbc.sql("SELECT id, remitente_correo, asunto, texto, adjuntos, tipo FROM correos_recibidos WHERE organizacion_id = :org AND origen_tipo = 'REGLA' AND id > :despuesDe ORDER BY id LIMIT :limite")
+    return jdbc.sql("SELECT id, cuenta, remitente_correo, asunto, texto, adjuntos, tipo, origen_tipo FROM correos_recibidos WHERE organizacion_id = :org AND origen_tipo IN ('REGLA', 'IA') AND id > :despuesDe ORDER BY id LIMIT :limite")
         .param("org", org).param("despuesDe", despuesDe).param("limite", limite)
-        .query((rs, i) -> new Reclasificable(rs.getObject("id", UUID.class), rs.getString("remitente_correo"), rs.getString("asunto"), rs.getString("texto"),
-            json.readValue(rs.getString("adjuntos"), LISTA_ADJUNTOS).stream().map(Adjunto::nombre).toList(), TipoCorreo.valueOf(rs.getString("tipo")))).list();
+        .query((rs, i) -> new Reclasificable(rs.getObject("id", UUID.class), rs.getString("cuenta"), rs.getString("remitente_correo"), rs.getString("asunto"), rs.getString("texto"),
+            json.readValue(rs.getString("adjuntos"), LISTA_ADJUNTOS).stream().map(Adjunto::nombre).toList(), TipoCorreo.valueOf(rs.getString("tipo")), OrigenTipo.valueOf(rs.getString("origen_tipo")))).list();
   }
 
-  /**cambia el tipo de un correo que sigue siendo de regla; falso si entretanto una persona lo fijó a mano*/
-  public boolean cambiarTipoPorRegla(UUID org, UUID id, TipoCorreo tipo, String motivo) {
-    return jdbc.sql("UPDATE correos_recibidos SET tipo = :tipo, motivo_tipo = :motivo, version = version + 1, actualizado_en = now() WHERE id = :id AND organizacion_id = :org AND origen_tipo = 'REGLA'")
-        .param("tipo", tipo.name()).param("motivo", motivo).param("id", id).param("org", org).update() == 1;
+  /**cambia el tipo (y quién lo puso) de un correo que no fijó una persona; falso si entretanto alguien lo fijó a mano*/
+  public boolean cambiarTipoAutomatico(UUID org, UUID id, TipoCorreo tipo, OrigenTipo origen, String motivo) {
+    return jdbc.sql("UPDATE correos_recibidos SET tipo = :tipo, origen_tipo = :origen, motivo_tipo = :motivo, version = version + 1, actualizado_en = now() WHERE id = :id AND organizacion_id = :org AND origen_tipo <> 'MANUAL'")
+        .param("tipo", tipo.name()).param("origen", origen.name()).param("motivo", motivo).param("id", id).param("org", org).update() == 1;
   }
 
   private CorreoResumen resumen(ResultSet rs) throws SQLException {
@@ -299,7 +307,7 @@ public class RepositorioCorreos {
     StringBuilder donde = new StringBuilder(" WHERE organizacion_id = :org");
     p.put("org", org);
     if (cuenta != null) { donde.append(" AND cuenta = :cuenta"); p.put("cuenta", cuenta); }
-    if (!incluirPublicidad) donde.append(" AND tipo <> 'PUBLICIDAD'");
+    if (!incluirPublicidad) donde.append(" AND tipo NOT IN ").append(TipoCorreo.NO_DESEADOS_SQL);
     if (desde != null) { donde.append(" AND fecha >= :desde"); p.put("desde", Timestamp.from(desde)); }
     if (hastaExclusivo != null) { donde.append(" AND fecha < :hasta"); p.put("hasta", Timestamp.from(hastaExclusivo)); }
     StringBuilder puntaje = new StringBuilder("0");

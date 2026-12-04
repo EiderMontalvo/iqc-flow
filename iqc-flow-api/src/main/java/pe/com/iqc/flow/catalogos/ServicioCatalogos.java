@@ -19,8 +19,11 @@ public class ServicioCatalogos {
   private final PaisRepository paises;
   private final EsquemaAcreditacionRepository esquemas;
   private final NormaRepository normas;
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-  public ServicioCatalogos(PaisRepository paises, EsquemaAcreditacionRepository esquemas, NormaRepository normas) {
+  public ServicioCatalogos(PaisRepository paises, EsquemaAcreditacionRepository esquemas, NormaRepository normas,
+      org.springframework.jdbc.core.JdbcTemplate jdbc) {
+    this.jdbc = jdbc;
     this.paises = paises;
     this.esquemas = esquemas;
     this.normas = normas;
@@ -38,12 +41,12 @@ public class ServicioCatalogos {
 
   @Transactional(readOnly = true)
   public List<EsquemaCatalogo> esquemas() {
-    return esquemas.findByActivoTrueOrderByNombreAsc().stream().map(ServicioCatalogos::esquema).toList();
+    return esquemas.findByActivoTrueOrderByNombreAsc().stream().map(this::esquema).toList();
   }
 
   @Transactional(readOnly = true)
   public Optional<EsquemaCatalogo> esquema(String codigo) {
-    return esquemas.findById(codigo).map(ServicioCatalogos::esquema);
+    return esquemas.findById(codigo).map(this::esquema);
   }
 
   @Transactional(readOnly = true)
@@ -74,9 +77,29 @@ public class ServicioCatalogos {
         p.getZonaHoraria());
   }
 
-  private static EsquemaCatalogo esquema(EsquemaAcreditacion e) {
+  private EsquemaCatalogo esquema(EsquemaAcreditacion e) {
     return new EsquemaCatalogo(e.getCodigo(), e.getNombre(), e.getOrganismoAcreditador(), e.getPaisAcreditador(),
-        e.getPrefijoCertificado(), e.getAniosCiclo(), e.getVigilanciasPorCiclo(), e.getDecideIqcPeru(), e.getNotas());
+        e.getPrefijoCertificado(), e.getAniosCiclo(), e.getVigilanciasPorCiclo(), e.getDecideIqcPeru(), e.getNotas(),
+        normasPermitidas(e.getCodigo()));
+  }
+
+  /**normas y ediciones que emite el esquema (tabla esquemas_normas); vacía = cualquiera del catálogo*/
+  @Transactional(readOnly = true)
+  public List<NormaPermitida> normasPermitidas(String esquema) {
+    return jdbc.query("SELECT norma_codigo, edicion FROM esquemas_normas WHERE esquema_codigo = ? ORDER BY norma_codigo, edicion",
+        (rs, i) -> new NormaPermitida(rs.getString(1), rs.getString(2)), esquema);
+  }
+
+  /**lanza NORMA_NO_EMITIDA si el esquema tiene lista de normas y esa norma con su edición no está en ella*/
+  @Transactional(readOnly = true)
+  public void exigirNormaDelEsquema(String esquema, String norma, String edicion) {
+    List<NormaPermitida> permitidas = normasPermitidas(esquema);
+    if (permitidas.isEmpty() || permitidas.contains(new NormaPermitida(norma, edicion))) return;
+    String lista = permitidas.stream().map(p -> buscarEdicion(p.norma(), p.edicion()).map(NormaEdicion::designacion)
+        .orElse(p.norma() + ":" + p.edicion())).collect(java.util.stream.Collectors.joining(", "));
+    String nombre = buscarEdicion(norma, edicion).map(NormaEdicion::designacion).orElse(norma + ":" + edicion);
+    throw new pe.com.iqc.flow.compartido.domain.ReglaNegocioException("NORMA_NO_EMITIDA",
+        "Con el esquema " + esquema + " no se emite " + nombre + ". Solo: " + lista + ".");
   }
 
   private static NormaCatalogo norma(Norma n) {
@@ -97,8 +120,13 @@ public class ServicioCatalogos {
   }
 
   /**decideIqcPeru nulo: por confirmar quién decide la certificación en ese esquema*/
+  /**normasPermitidas: las que emite el esquema; vacía = cualquiera del catálogo*/
   public record EsquemaCatalogo(String codigo, String nombre, String organismoAcreditador, String paisAcreditador,
-      String prefijoCertificado, int aniosCiclo, int vigilanciasPorCiclo, Boolean decideIqcPeru, String notas) {
+      String prefijoCertificado, int aniosCiclo, int vigilanciasPorCiclo, Boolean decideIqcPeru, String notas,
+      List<NormaPermitida> normasPermitidas) {
+  }
+
+  public record NormaPermitida(String norma, String edicion) {
   }
 
   public record NormaCatalogo(String codigo, String nombreCorto, String titulo, String codigoSistema,

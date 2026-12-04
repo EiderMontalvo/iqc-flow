@@ -20,7 +20,7 @@ public final class CodigoCertificado {
     String acreditacion = ACREDITACION.get(esquema);
     if (acreditacion == null) {
       throw new ReglaNegocioException("ESQUEMA_SIN_CODIGO",
-          "El esquema " + esquema + " no genera códigos en IQC Flow (en IQC Global el código lo envía India).");
+          "El esquema " + esquema + " no genera códigos en IQC Core (en IQC Global el código lo envía India).");
     }
     String digitos = numeroContrato == null ? "" : numeroContrato.replaceAll("\\D", "");
     if (digitos.length() < 3) {

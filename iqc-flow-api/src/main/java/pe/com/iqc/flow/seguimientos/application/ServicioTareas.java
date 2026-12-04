@@ -56,6 +56,7 @@ import pe.com.iqc.flow.seguimientos.domain.EventoHistorial;
 import pe.com.iqc.flow.seguimientos.domain.HistorialTarea;
 import pe.com.iqc.flow.seguimientos.domain.OrigenTarea;
 import pe.com.iqc.flow.seguimientos.domain.PrioridadTarea;
+import pe.com.iqc.flow.seguimientos.domain.ResultadoTarea;
 import pe.com.iqc.flow.seguimientos.domain.TareaSeguimiento;
 import pe.com.iqc.flow.seguimientos.domain.TipoTarea;
 import pe.com.iqc.flow.seguimientos.ProgramadorTareas;
@@ -275,10 +276,11 @@ public class ServicioTareas implements ProgramadorTareas {
     if (existente.isPresent()) return existente.get().getId();
     TipoTarea tipo = tipos.findById(solicitud.tipoCodigo()).filter(TipoTarea::isActivo)
         .orElseThrow(() -> new IllegalArgumentException("Tipo de tarea desconocido: " + solicitud.tipoCodigo()));
-    UUID responsable = directorio.buscarActivo(solicitud.organizacionId(), solicitud.responsableId())
-        .map(UsuarioResumen::id)
-        .orElseThrow(() -> new ReglaNegocioException("RESPONSABLE_INVALIDO",
-            "El responsable de la tarea automática no existe o está deshabilitado."));
+    UUID responsable = responsablePorRol(solicitud.organizacionId(), tipo, directorio.buscarActivo(solicitud.organizacionId(), solicitud.responsableId())
+        .map(UsuarioResumen::id).orElse(null));
+    if (responsable == null) {
+      throw new ReglaNegocioException("RESPONSABLE_INVALIDO", "El responsable de la tarea automática no existe o está deshabilitado.");
+    }
     LocalDate hoy = LocalDate.now(reloj);
     LocalDate fecha = solicitud.fechaLimite().isBefore(hoy) ? hoy : solicitud.fechaLimite();
     TareaSeguimiento tarea = tareas.save(TareaSeguimiento.nueva(solicitud.organizacionId(), solicitud.titulo(),
@@ -298,11 +300,81 @@ public class ServicioTareas implements ProgramadorTareas {
 
   @Override
   @Transactional
-  public boolean cancelarTareaAutomatica(UUID organizacionId, String claveDeduplicacion, String motivo) {
+  public boolean completarTareaAutomatica(UUID organizacionId, String claveDeduplicacion, String nota) {
     var abierta = tareas.findFirstByOrganizacionIdAndClaveDeduplicacionAndEstadoIn(organizacionId, claveDeduplicacion,
         TareaSeguimiento.ABIERTAS);
     if (abierta.isEmpty()) return false;
     TareaSeguimiento tarea = abierta.get();
+    String anterior = tarea.getEstado().name();
+    Instant ahora = Instant.now(reloj);
+    tarea.completar(ResultadoTarea.REALIZADA, nota, ahora, null);
+    historial.save(new HistorialTarea(tarea.getId(), EventoHistorial.COMPLETADA, anterior, EstadoTarea.COMPLETADA.name(), nota, null, ahora));
+    bitacora.registrar(EntradaBitacora.accion("TAREA_COMPLETADA")
+        .entidad(ENTIDAD, tarea.getId())
+        .organizacion(organizacionId)
+        .actor(null, TipoActor.AUTOMATIZACION)
+        .motivo(nota));
+    return true;
+  }
+
+  /**
+   *quién atiende una tarea automática: el indicado si tiene el rol del tipo (o el tipo no tiene rol); si no, la persona activa
+   *con ese rol que menos tareas abiertas tiene; si nadie tiene el rol, el indicado. Null solo si no hay indicado ni nadie con el rol
+   */
+  UUID responsablePorRol(UUID organizacionId, TipoTarea tipo, UUID indicado) {
+    String rol = tipo.getRolResponsable();
+    if (rol == null || rol.isBlank()) return indicado;
+    if (indicado != null && directorio.roles(indicado).contains(rol)) return indicado;
+    return directorio.activosConRol(organizacionId, rol).stream()
+        .min(java.util.Comparator.comparingLong((UsuarioResumen u) -> tareas.countByOrganizacionIdAndResponsableUsuarioIdAndEstadoIn(organizacionId, u.id(),
+            TareaSeguimiento.ABIERTAS)).thenComparing(UsuarioResumen::nombre))
+        .map(UsuarioResumen::id).orElse(indicado);
+  }
+
+  /**
+   *asigna por rol las tareas automáticas abiertas que están con alguien sin el rol de su tipo (p. ej. las creadas antes de esta
+   *regla). Nunca toca las que una persona ya reasignó a mano. Devuelve cuántas cambiaron
+   */
+  @Transactional
+  public int asignarAutomaticasPorRol() {
+    var porCodigo = tipos.findAll().stream().collect(java.util.stream.Collectors.toMap(TipoTarea::getCodigo, t -> t));
+    int cambiadas = 0;
+    Instant ahora = Instant.now(reloj);
+    for (TareaSeguimiento t : tareas.findByOrigenAndEstadoIn(OrigenTarea.AUTOMATIZACION, TareaSeguimiento.ABIERTAS)) {
+      TipoTarea tipo = porCodigo.get(t.getTipoCodigo());
+      if (tipo == null || tipo.getRolResponsable() == null) continue;
+      if (historial.existsByTareaIdAndEventoAndActorUsuarioIdIsNotNull(t.getId(), EventoHistorial.REASIGNADA)) continue;
+      UUID nuevo = responsablePorRol(t.getOrganizacionId(), tipo, t.getResponsableUsuarioId());
+      if (nuevo == null || nuevo.equals(t.getResponsableUsuarioId())) continue;
+      String anterior = t.getResponsableUsuarioId() == null ? null : t.getResponsableUsuarioId().toString();
+      t.reasignar(nuevo);
+      historial.save(new HistorialTarea(t.getId(), EventoHistorial.REASIGNADA, anterior, nuevo.toString(),
+          "Asignada a quien atiende " + tipo.getNombre().toLowerCase(java.util.Locale.ROOT), null, ahora));
+      cambiadas++;
+    }
+    return cambiadas;
+  }
+
+  @Override
+  @Transactional
+  public boolean cancelarTareaAutomatica(UUID organizacionId, String claveDeduplicacion, String motivo) {
+    var abierta = tareas.findFirstByOrganizacionIdAndClaveDeduplicacionAndEstadoIn(organizacionId, claveDeduplicacion,
+        TareaSeguimiento.ABIERTAS);
+    if (abierta.isEmpty()) return false;
+    cancelarPorSistema(organizacionId, abierta.get(), motivo);
+    return true;
+  }
+
+  @Override
+  @Transactional
+  public int cancelarTareasDeSujetos(UUID organizacionId, java.util.Collection<UUID> sujetoIds, String motivo) {
+    if (sujetoIds.isEmpty()) return 0;
+    var abiertas = tareas.findByOrganizacionIdAndSujetoIdInAndEstadoIn(organizacionId, sujetoIds, TareaSeguimiento.ABIERTAS);
+    abiertas.forEach(t -> cancelarPorSistema(organizacionId, t, motivo));
+    return abiertas.size();
+  }
+
+  private void cancelarPorSistema(UUID organizacionId, TareaSeguimiento tarea, String motivo) {
     String anterior = tarea.getEstado().name();
     Instant ahora = Instant.now(reloj);
     tarea.cancelar(motivo, ahora, null);
@@ -313,7 +385,6 @@ public class ServicioTareas implements ProgramadorTareas {
         .organizacion(organizacionId)
         .actor(null, TipoActor.AUTOMATIZACION)
         .motivo(motivo));
-    return true;
   }
 
   private UUID resolverResponsable(UUID solicitado, UsuarioAutenticado actor) {

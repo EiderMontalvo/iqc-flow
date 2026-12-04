@@ -15,15 +15,33 @@ public interface EnvioCorreo {
   /**las cuentas que conoce el servidor y si tienen credenciales, sin sus contraseñas*/
   List<Estado> estados();
 
-  /**`enRespuestaA` y `referencias` (Message-ID con sus <>) solo si responde a un correo: así el cliente lo ve en el mismo hilo*/
-  record Mensaje(String para, String asunto, String texto, String enRespuestaA, String referencias) {
+  /**
+   *`para`: una dirección o varias separadas por comas. `enRespuestaA` y `referencias` (Message-ID con sus <>) solo si responde a un
+   *correo: así el cliente lo ve en el mismo hilo. `adjuntos`: archivos que viajan con el mensaje (p. ej. el PDF de una carta)
+   */
+  record Mensaje(String para, String asunto, String texto, String enRespuestaA, String referencias, List<Adjunto> adjuntos) {
     public Mensaje {
       Objects.requireNonNull(para, "para");
       Objects.requireNonNull(asunto, "asunto");
       Objects.requireNonNull(texto, "texto");
+      adjuntos = adjuntos == null ? List.of() : List.copyOf(adjuntos);
     }
 
-    public Mensaje(String para, String asunto, String texto) { this(para, asunto, texto, null, null); }
+    public Mensaje(String para, String asunto, String texto, String enRespuestaA, String referencias) {
+      this(para, asunto, texto, enRespuestaA, referencias, List.of());
+    }
+
+    public Mensaje(String para, String asunto, String texto) { this(para, asunto, texto, null, null, List.of()); }
+
+    public Mensaje(String para, String asunto, String texto, List<Adjunto> adjuntos) { this(para, asunto, texto, null, null, adjuntos); }
+  }
+
+  record Adjunto(String nombre, String tipoContenido, byte[] contenido) {
+    public Adjunto {
+      Objects.requireNonNull(nombre, "nombre");
+      Objects.requireNonNull(tipoContenido, "tipoContenido");
+      Objects.requireNonNull(contenido, "contenido");
+    }
   }
 
   /**remitente y servidor solo si hay credenciales; nunca la contraseña*/

@@ -8,13 +8,13 @@ import com.anthropic.models.beta.messages.MessageCreateParams;
 import com.anthropic.models.beta.messages.StructuredMessage;
 import com.anthropic.models.beta.messages.StructuredMessageCreateParams;
 import com.anthropic.models.beta.messages.StructuredTextBlock;
-import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.correos.AsistenteCorreos;
@@ -27,28 +27,9 @@ import pe.com.iqc.flow.correos.TipoCorreo;
  *un correo ni la clave; solo el código de estado del proveedor
  */
 @Component
+@ConditionalOnProperty(name = "iqc.ia.proveedor", havingValue = "claude")
 class AsistenteCorreosClaude implements AsistenteCorreos {
   private static final Logger log = LoggerFactory.getLogger(AsistenteCorreosClaude.class);
-
-  record RespuestaTipo(@JsonPropertyDescription("COTIZACION, PAGO, AUDITORIA, CERTIFICADO, RECLAMO, PUBLICIDAD u OTRO") String tipo) {
-  }
-
-  record RespuestaResumen(
-      @JsonPropertyDescription("Resumen del correo en dos o tres frases") String resumen,
-      @JsonPropertyDescription("Hasta cinco puntos clave, una frase cada uno") List<String> puntosClave,
-      @JsonPropertyDescription("Qué debería hacer la persona del equipo, en una frase; vacío si no corresponde") String accionSugerida,
-      @JsonPropertyDescription("COTIZACION, PAGO, AUDITORIA, CERTIFICADO, RECLAMO, PUBLICIDAD u OTRO") String tipoSugerido) {
-  }
-
-  record RespuestaBorrador(
-      @JsonPropertyDescription("Asunto de la respuesta, en una línea") String asunto,
-      @JsonPropertyDescription("Cuerpo del correo en texto plano") String cuerpo) {
-  }
-
-  record RespuestaConsulta(
-      @JsonPropertyDescription("La respuesta a la pregunta, apoyada solo en los correos del contexto") String respuesta,
-      @JsonPropertyDescription("Los id de los correos del contexto en los que se apoya la respuesta; vacío si ninguno") List<String> idsUsados) {
-  }
 
   private record Salida<T>(T valor, Consumo consumo) {
   }
@@ -68,11 +49,11 @@ class AsistenteCorreosClaude implements AsistenteCorreos {
   public boolean disponible() { return claude.disponible(); }
 
   @Override
-  public Optional<TipoCorreo> clasificar(String asunto, String texto) {
+  public Optional<TipoPropuesto> clasificar(ParaClasificar correo) {
     if (!disponible()) return Optional.empty();
     try {
-      return pedir(modeloLigero, PromptsCorreo.CLASIFICAR, PromptsCorreo.clasificar(asunto, texto), 60, RespuestaTipo.class)
-          .map(s -> tipo(s.valor().tipo())).filter(t -> t != null && t != TipoCorreo.OTRO);
+      return pedir(modeloLigero, PromptsCorreo.CLASIFICAR, PromptsCorreo.clasificar(correo), 150, RespuestasCorreo.RespuestaTipo.class)
+          .flatMap(s -> propuesto(s.valor()));
     } catch (ReglaNegocioException limite) {
       return Optional.empty(); // al recibir correos no se detiene nada por el límite del proveedor: queda por reglas
     }
@@ -80,24 +61,33 @@ class AsistenteCorreosClaude implements AsistenteCorreos {
 
   @Override
   public Optional<Resumen> resumir(String asunto, String texto) {
-    return pedir(modeloLigero, PromptsCorreo.RESUMIR, PromptsCorreo.resumir(asunto, texto), 800, RespuestaResumen.class)
+    return pedir(modeloLigero, PromptsCorreo.RESUMIR, PromptsCorreo.resumir(asunto, texto), 800, RespuestasCorreo.RespuestaResumen.class)
         .map(s -> new Resumen(s.valor().resumen(), s.valor().puntosClave(), s.valor().accionSugerida(), tipo(s.valor().tipoSugerido()), s.consumo()));
   }
 
   @Override
   public Optional<Borrador> redactarRespuesta(CorreoContexto correo, String instrucciones, Tono tono) {
-    return pedir(modeloRedaccion, PromptsCorreo.redactar(tono), PromptsCorreo.redactar(correo, instrucciones), 1_500, RespuestaBorrador.class)
+    return pedir(modeloRedaccion, PromptsCorreo.redactar(tono), PromptsCorreo.redactar(correo, instrucciones), 1_500, RespuestasCorreo.RespuestaBorrador.class)
         .map(s -> new Borrador(s.valor().asunto(), s.valor().cuerpo(), s.consumo()));
   }
 
   @Override
   public Optional<Consulta> consultar(String pregunta, List<CorreoContexto> correos) {
-    return pedir(modeloRedaccion, PromptsCorreo.CONSULTAR, PromptsCorreo.consultar(pregunta, correos), 1_500, RespuestaConsulta.class)
+    return pedir(modeloRedaccion, PromptsCorreo.CONSULTAR, PromptsCorreo.consultar(pregunta, correos), 1_500, RespuestasCorreo.RespuestaConsulta.class)
         .map(s -> new Consulta(s.valor().respuesta(), s.valor().idsUsados(), s.consumo()));
   }
 
   /**el tipo que dijo el modelo, o null si no es uno de los nuestros: nunca se acepta un valor inventado*/
-  private static TipoCorreo tipo(String valor) {
+  /**el tipo y el motivo que dio el modelo; vacío si el tipo no es uno de los nuestros. El motivo se recorta: va a la base y al panel*/
+  static Optional<TipoPropuesto> propuesto(RespuestasCorreo.RespuestaTipo r) {
+    TipoCorreo t = tipo(r.tipo());
+    if (t == null) return Optional.empty();
+    String motivo = r.motivo() == null ? "" : r.motivo().replaceAll("\\s+", " ").strip();
+    if (motivo.length() > 190) motivo = motivo.substring(0, 190); // con «IA: » cabe en motivo_tipo (200)
+    return Optional.of(new TipoPropuesto(t, motivo.isEmpty() ? "Propuesto por el asistente" : "IA: " + motivo));
+  }
+
+  static TipoCorreo tipo(String valor) {
     if (valor == null) return null;
     try {
       return TipoCorreo.valueOf(valor.strip().toUpperCase(Locale.ROOT));

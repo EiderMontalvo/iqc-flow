@@ -34,6 +34,15 @@ import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.CertificadoD
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.CertificadoPanel;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.FiltroCertificados;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.RegistroDirectoRespuesta;
+import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudEliminacion;
+import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudEstado;
+import pe.com.iqc.flow.auditorias.CertificadoEliminado;
+import pe.com.iqc.flow.identidad.DirectorioUsuarios;
+import pe.com.iqc.flow.notificaciones.NuevaNotificacion;
+import pe.com.iqc.flow.notificaciones.ServicioNotificaciones;
+import pe.com.iqc.flow.auditorias.infrastructure.DecisionCertificacionRepository;
+import pe.com.iqc.flow.auditorias.infrastructure.QrLegadoRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudMarca;
 import pe.com.iqc.flow.auditorias.ImpresionCertificados;
 import pe.com.iqc.flow.auditorias.application.DtosPanelCertificados.SolicitudPdf;
@@ -126,7 +135,7 @@ public class ServicioPanelCertificados implements ImpresionCertificados {
   @PreAuthorize("hasAnyAuthority('expedientes:leer', 'certificados:leer')")
   public RespuestaPaginada<CertificadoPanel> buscar(FiltroCertificados filtro, int pagina, int tamano) {
     UUID org = actorActual.requerido().organizacionId();
-    PageRequest paginacion = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamano, 1), 100), orden());
+    PageRequest paginacion = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamano, 1), 100), orden(filtro.orden()));
     Page<Certificado> resultado = certificados.findAll(especificacion(org, filtro), paginacion);
     List<CertificadoPanel> contenido = respuestas(org, resultado.getContent(), dias(filtro));
     return new RespuestaPaginada<>(contenido, resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(),
@@ -166,7 +175,7 @@ public class ServicioPanelCertificados implements ImpresionCertificados {
   public byte[] exportar(FiltroCertificados filtro) {
     UUID org = actorActual.requerido().organizacionId();
     List<Certificado> lista = certificados.findAll(especificacion(org, filtro),
-        PageRequest.of(0, MAXIMO_EXPORTACION, orden())).getContent();
+        PageRequest.of(0, MAXIMO_EXPORTACION, orden(filtro.orden()))).getContent();
     List<CertificadoPanel> filas = respuestas(org, lista, dias(filtro));
     try (SXSSFWorkbook libro = new SXSSFWorkbook(200); ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
       Sheet hoja = libro.createSheet("Certificados");
@@ -241,6 +250,7 @@ public class ServicioPanelCertificados implements ImpresionCertificados {
       if (catalogos.buscarEdicion(norma, c.edicion().trim()).isEmpty()) {
         throw new ReglaNegocioException("NORMA_INVALIDA", "La norma " + c.norma() + ":" + c.edicion() + " no está en el catálogo.");
       }
+      catalogos.exigirNormaDelEsquema(esquema, norma, c.edicion().trim());
       if (normas.putIfAbsent(norma, new NormaExpediente(norma, c.edicion().trim())) != null) {
         throw new ReglaNegocioException("NORMA_REPETIDA", "Cada norma va una sola vez: " + norma + " está repetida.");
       }
@@ -294,6 +304,112 @@ public class ServicioPanelCertificados implements ImpresionCertificados {
             "certificados", creados.stream().map(Certificado::getCodigo).toList())));
     return new RegistroDirectoRespuesta(e.getId(), e.getCodigo(), respuestas(org, creados, DIAS_POR_VENCER),
         vigilancias, tareas);
+  }
+
+  /**
+   *cambia el estado desde la ficha (suspender, anular, restaurar o reactivar) con su motivo. La consulta pública se actualiza en la
+   *siguiente publicación (el estado es parte de la huella). Queda en la bitácora quién, cuándo, de qué a qué y por qué
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('certificados:gestionar')")
+  public CertificadoPanel cambiarEstado(UUID certificadoId, SolicitudEstado s) {
+    UsuarioAutenticado actor = actorActual.requerido();
+    Certificado c = cargar(actor.organizacionId(), certificadoId);
+    ServicioExpedientes.verificarVersion(c.getVersion(), s.version());
+    String anterior = c.getEstado().name();
+    c.cambiarEstadoManual(s.estado());
+    certificados.flush();
+    bitacora.registrar(EntradaBitacora.accion("CERTIFICADO_ESTADO_CAMBIADO").entidad("CERTIFICADO", c.getId())
+        .estadoAnterior(Map.of("estado", anterior, "codigo", c.getCodigo())).estadoNuevo(Map.of("estado", s.estado().name()))
+        .motivo(s.motivo().trim()));
+    return respuestas(actor.organizacionId(), List.of(c), DIAS_POR_VENCER).get(0);
+  }
+
+  /**
+   *elimina un certificado (p. ej. se registró mal): desaparece del panel y, tras confirmarse, de la consulta pública. Se
+   *borran sus versiones de PDF y sus QR antiguos. Si su expediente solo existía para guardar certificados (importado del
+   *panel anterior o de registro directo) y se queda sin ninguno, se elimina también, con sus vigilancias y seguimientos
+   *abiertos. Un expediente del ciclo de certificación se conserva. Queda en la bitácora y se avisa a MASTER
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('certificados:gestionar')")
+  public void eliminar(UUID certificadoId, SolicitudEliminacion s) {
+    UsuarioAutenticado actor = actorActual.requerido();
+    UUID org = actor.organizacionId();
+    Certificado c = cargar(org, certificadoId);
+    ServicioExpedientes.verificarVersion(c.getVersion(), s.version());
+    String motivo = s.motivo().trim();
+    String titular = clientes.buscar(org, c.getClienteId()).map(ClienteReferencia::razonSocial).orElse("");
+    eventos.publishEvent(new CertificadoEliminado(org, c.getId(), c.getCodigo()));
+    qrsLegados.deleteAll(qrsLegados.findByCertificadoId(c.getId()));
+    pdfs.deleteAll(pdfs.findByCertificadoIdOrderByNumeroDesc(c.getId()));
+    certificados.soltarReemplazo(c.getId());
+    UUID expedienteId = c.getExpedienteId();
+    certificados.delete(c);
+    certificados.flush();
+
+    List<UUID> sujetos = new ArrayList<>(List.of(c.getId()));
+    boolean expedienteEliminado = false;
+    Expediente e = expedienteId == null ? null : expedientes.findById(expedienteId).orElse(null);
+    if (e != null && certificados.findByExpedienteIdOrderByNormaCodigoAscCreadoEnAsc(e.getId()).isEmpty() && soloGuardaCertificados(e)
+        && decisiones.findByExpedienteIdOrderByFechaDecisionAscCreadoEnAsc(e.getId()).isEmpty()) {
+      sujetos.add(e.getId());
+      auditorias.findByExpedienteIdOrderByCreadoEnAsc(e.getId()).forEach(a -> sujetos.add(a.getId()));
+      expedientes.delete(e);
+      expedientes.flush();
+      expedienteEliminado = true;
+    }
+    int tareas = programador.cancelarTareasDeSujetos(org, sujetos, "Se eliminó el certificado " + c.getCodigo() + ": " + motivo);
+
+    Map<String, Object> anterior = new LinkedHashMap<>();
+    anterior.put("codigo", c.getCodigo());
+    anterior.put("norma", c.getNormaCodigo());
+    anterior.put("estado", c.getEstado().name());
+    anterior.put("clienteId", c.getClienteId().toString());
+    anterior.put("titular", titular);
+    if (expedienteId != null) anterior.put("expedienteId", expedienteId.toString());
+    bitacora.registrar(EntradaBitacora.accion("CERTIFICADO_ELIMINADO").entidad("CERTIFICADO", c.getId())
+        .estadoAnterior(anterior).estadoNuevo(Map.of("expedienteEliminado", expedienteEliminado, "tareasCanceladas", tareas))
+        .motivo(motivo));
+    avisarAMaster(org, actor, c.getCodigo(), titular, motivo, c.getId());
+  }
+
+  /**expedientes creados solo para guardar certificados: importados del panel anterior o de un registro directo*/
+  private static boolean soloGuardaCertificados(Expediente e) {
+    String notas = e.getNotas() == null ? "" : e.getNotas();
+    return notas.startsWith("Importado de la plataforma anterior") || notas.startsWith("Registro directo en el panel");
+  }
+
+  private void avisarAMaster(UUID org, UsuarioAutenticado actor, String codigo, String titular, String motivo, UUID certificadoId) {
+    try {
+      String quien = directorio.buscarActivo(org, actor.id()).map(u -> u.nombre() + " (" + u.correo() + ")").orElse(actor.correo());
+      String cuerpo = quien + " eliminó el certificado " + codigo + (titular.isEmpty() ? "" : " de " + titular) + ". Motivo: «" + motivo
+          + "». Ya no existe en el panel ni en la consulta pública.";
+      for (var master : directorio.activosConRol(org, "MASTER")) {
+        if (master.id().equals(actor.id())) continue;
+        notificaciones.notificar(new NuevaNotificacion(org, master.id(), "CERTIFICADO_ELIMINADO", "Certificado eliminado: " + codigo,
+            cuerpo, "CERTIFICADO", certificadoId, "certificado_eliminado:" + certificadoId));
+      }
+    } catch (RuntimeException ex) {
+      LOG.warn("No se pudo avisar a MASTER de {} ({})", codigo, ex.getMessage());
+    }
+  }
+
+  private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ServicioPanelCertificados.class);
+  private QrLegadoRepository qrsLegados;
+  private DecisionCertificacionRepository decisiones;
+  private DirectorioUsuarios directorio;
+  private ServicioNotificaciones notificaciones;
+  private ApplicationEventPublisher eventos;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setEliminacion(QrLegadoRepository qrsLegados, DecisionCertificacionRepository decisiones, DirectorioUsuarios directorio,
+      ServicioNotificaciones notificaciones, ApplicationEventPublisher eventos) {
+    this.qrsLegados = qrsLegados;
+    this.decisiones = decisiones;
+    this.directorio = directorio;
+    this.notificaciones = notificaciones;
+    this.eventos = eventos;
   }
 
   /**sube una nueva versión del PDF; la anterior queda en el historial. La consulta pública muestra la vigente*/
@@ -456,8 +572,12 @@ public class ServicioPanelCertificados implements ImpresionCertificados {
         .orElseThrow(() -> new RecursoNoEncontradoException("Certificado", id));
   }
 
-  private static Sort orden() {
-    return Sort.by(Sort.Order.desc("fechaEmision").nullsLast(), Sort.Order.asc("codigo"), Sort.Order.asc("normaCodigo"));
+  /**RECIENTES (por defecto): lo último que se registró arriba; EMISION: por fecha de emisión; VENCIMIENTO: por fecha de vencimiento, la más antigua primero (con la vigencia «Por vencer», lo próximo a vencer)*/
+  private static Sort orden(String orden) {
+    Sort porEmision = Sort.by(Sort.Order.desc("fechaEmision").nullsLast(), Sort.Order.asc("codigo"), Sort.Order.asc("normaCodigo"));
+    if ("EMISION".equals(orden)) return porEmision;
+    if ("VENCIMIENTO".equals(orden)) return Sort.by(Sort.Order.asc("fechaExpiracion").nullsLast(), Sort.Order.asc("codigo"));
+    return Sort.by(Sort.Order.desc("creadoEn")).and(porEmision);
   }
 
   private static int dias(FiltroCertificados f) {

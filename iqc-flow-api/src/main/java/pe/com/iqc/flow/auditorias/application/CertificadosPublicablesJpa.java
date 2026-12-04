@@ -59,10 +59,14 @@ class CertificadosPublicablesJpa implements CertificadosPublicables {
                 .thenComparing(QrLegado::getEncriptacionId))
             .collect(Collectors.groupingBy(QrLegado::getCertificadoId,
                 Collectors.mapping(QrLegado::getEncriptacionId, Collectors.toList())));
+    Map<UUID, List<String>> inactivos = lista.isEmpty() ? Map.of()
+        : qrs.findByCertificadoIdInAndActivoFalse(lista.stream().map(Certificado::getId).toList()).stream()
+            .sorted(Comparator.comparing(QrLegado::getEncriptacionId))
+            .collect(Collectors.groupingBy(QrLegado::getCertificadoId, Collectors.mapping(QrLegado::getEncriptacionId, Collectors.toList())));
     return lista.stream().map(c -> new CertificadoPublicable(c.getId(), c.getOrganizacionId(), c.getClienteId(),
         c.getCodigo(), c.getEsquemaCodigo(), c.getNormaCodigo(), c.getEdicion(), c.getAlcance(), c.getEstado().name(),
         c.getFechaOtorgamiento(), c.getFechaEmision(), c.getFechaExpiracion(), c.getPaisMarca(),
         c.getTokenVerificacion(), legados.getOrDefault(c.getId(), List.of()), c.getDocumentoPdfId(),
-        c.getUrlDocumentoLegado())).toList();
+        c.getUrlDocumentoLegado(), inactivos.getOrDefault(c.getId(), List.of()))).toList();
   }
 }

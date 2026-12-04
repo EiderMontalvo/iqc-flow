@@ -20,12 +20,13 @@ public interface CertificadosPublicables {
 
   /**
    *paisMarca: marca elegida a mano, o nula para usar la del país del cliente. qrsLegados: identificadores de QR ya
-   *impresos (activos), el primero es el que se vuelve a imprimir
+   *impresos (activos), el primero es el que se vuelve a imprimir. qrsInactivos: QR impresos que el panel anterior dejó
+   *inactivos; no abren el certificado, pero si es de otra marca se reenvían a su portal (los de Ecuador apuntaban a Perú)
    */
   record CertificadoPublicable(UUID id, UUID organizacionId, UUID clienteId, String codigo, String esquema,
       String norma, String edicion, String alcance, String estado, LocalDate fechaOtorgamiento, LocalDate fechaEmision,
       LocalDate fechaExpiracion, String paisMarca, UUID tokenVerificacion, List<String> qrsLegados,
-      UUID documentoPdfId, String urlDocumentoLegado) {
+      UUID documentoPdfId, String urlDocumentoLegado, List<String> qrsInactivos) {
 
     /**identificador que lleva el QR: el ya impreso si existe (para no romperlo), o el token propio del certificado*/
     public String tokenQr() {

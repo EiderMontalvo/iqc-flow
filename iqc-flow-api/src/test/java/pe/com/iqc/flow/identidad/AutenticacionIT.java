@@ -138,7 +138,7 @@ class AutenticacionIT extends PruebaIntegracion {
     mvc.perform(get("/api/v1/publico/estado").header("X-Correlation-Id", "prueba-estado"))
         .andExpect(status().isOk())
         .andExpect(header().string("X-Correlation-Id", "prueba-estado"))
-        .andExpect(jsonPath("$.servicio").value("IQC Flow"));
+        .andExpect(jsonPath("$.servicio").value("IQC Core"));
   }
 
   @Test

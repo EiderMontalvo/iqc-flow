@@ -64,7 +64,7 @@ final class PlantillaIqcGlobal {
   private static final List<String> PIE = List.of(
       "Corporate Office : Platinum City, G/13/03, Site # 02, Next to CMTI, HMT Road, Yeshwanthpur Post, Bangalore - 560 022, India.",
       "Tel : +91(80) 41172752, 41277353, 41280347, Email : iqccorporate@iqcglobal.com  Website : www.iqcglobal.com.",
-      "Peru Representative : Jr. Abancay No. 425 Urb. San Carlos Third Floor, Office 301 Junin - Huancayo  Huancayo  Republic of Peru.",
+      "Peru Representative : AV. JEAN JACQUES ROUSSEAU NRO. 326 URB. SAN BORJA NORTE LIMA - LIMA - SAN BORJA.",
       "Tel : +51- 923980697,  E-mail : administracion@iqcperu.com, RUC No: 20604476691.");
 
   // Geometría común a las tres familias

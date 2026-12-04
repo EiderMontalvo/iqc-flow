@@ -148,7 +148,9 @@ public class ServicioExpedientes {
     Instant ahora = Instant.now(reloj);
     Expediente expediente = Expediente.nuevo(actor.organizacionId(), cliente.id(), esquema.codigo(), s.tipoServicio(),
         FlujoExpediente.estadoInicial(decideIndia), responsable, actor.id(), ahora);
-    expediente.definirNormas(normas(s.normas()));
+    List<NormaExpediente> normasExpediente = normas(s.normas());
+    normasExpediente.forEach(n -> catalogos.exigirNormaDelEsquema(esquema.codigo(), n.normaCodigo(), n.edicion()));
+    expediente.definirNormas(normasExpediente);
     expediente.definirSedes(sedes(cliente.id(), s.sedes()));
     AliadoRespuesta aliado = aliado(actor.organizacionId(), s.aliadoId());
     expediente.actualizarDatos(limpio(s.alcance()), aliado == null ? null : aliado.id(),
@@ -170,7 +172,11 @@ public class ServicioExpedientes {
     e.exigirAbierto();
     UsuarioAutenticado actor = actorActual.requerido();
     Map<String, Object> antes = instantanea(e);
-    if (s.normas() != null) e.definirNormas(normas(s.normas()));
+    if (s.normas() != null) {
+      List<NormaExpediente> normasExpediente = normas(s.normas());
+      normasExpediente.forEach(n -> catalogos.exigirNormaDelEsquema(e.getEsquemaCodigo(), n.normaCodigo(), n.edicion()));
+      e.definirNormas(normasExpediente);
+    }
     if (s.sedes() != null) e.definirSedes(sedes(e.getClienteId(), s.sedes()));
     UUID aliadoId = s.aliadoId() != null ? aliado(actor.organizacionId(), s.aliadoId()).id() : e.getAliadoId();
     UUID responsable = s.responsableId() != null ? validarResponsable(actor, s.responsableId()) : e.getResponsableUsuarioId();

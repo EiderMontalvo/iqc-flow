@@ -183,16 +183,23 @@ public final class AnalizadorTextoCertificado {
       tipo = Normalizer.normalize(doc.group(1).toUpperCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
       numero = doc.group(2).toUpperCase(Locale.ROOT);
     }
+    // Como en el original de IQC: el encabezado de la franja es fijo; bajo la norma va el sistema de gestión (el curso), una línea
+    // opcional «En relación con …» (subtítulo) y la descripción (tema y detalle) hasta la caja de duración
     int cert = indice(l, "certificado");
-    String curso = cert >= 0 && cert + 1 < l.size() && !compacto(l.get(cert + 1)).startsWith("porlapresente") ? l.get(cert + 1) : null;
+    String encabezado = cert >= 0 && cert + 1 < l.size() && !compacto(l.get(cert + 1)).startsWith("porlapresente") ? l.get(cert + 1) : null;
+    String curso = encabezado != null && !NORMA.matcher(encabezado).find() && !compacto(encabezado).startsWith("cursodeauditorlider") ? encabezado : null;
     Matcher norma = NORMA.matcher(texto);
     String normaReferencia = null, normaAnio = null, subtitulo = null, descripcion = null;
     if (norma.find()) {
       normaReferencia = (norma.group(1).replaceAll("\\s", "") + " " + norma.group(2)).replace("ISO/IEC", "ISO/IEC");
       normaAnio = norma.group(3);
-      int linea = indiceDe(l, norma.group(0));
-      if (linea >= 0 && linea + 1 < l.size()) subtitulo = sinMarcasLegales(l.get(linea + 1));
-      if (linea >= 0 && linea + 2 < l.size() && !compacto(l.get(linea + 2)).startsWith("estecurso")) descripcion = l.get(linea + 2);
+      int linea = indiceDeDesde(l, norma.group(0), Math.max(0, cert + 2));
+      int i = linea + 1;
+      if (linea >= 0 && i < l.size() && compacto(l.get(i)).startsWith("enrelacion")) subtitulo = sinMarcasLegales(l.get(i++));
+      if (linea >= 0 && i < l.size() && !esFinDeDescripcion(l.get(i))) curso = sinMarcasLegales(l.get(i++));
+      List<String> resto = new java.util.ArrayList<>();
+      for (; linea >= 0 && i < l.size() && !esFinDeDescripcion(l.get(i)) && resto.size() < 4; i++) resto.add(l.get(i).strip());
+      if (!resto.isEmpty()) descripcion = String.join("\n", resto);
     }
     BigDecimal horas = null;
     String modalidad = null;
@@ -293,9 +300,24 @@ public final class AnalizadorTextoCertificado {
     return -1;
   }
 
-  private static int indiceDe(List<String> lineas, String fragmento) {
-    for (int i = 0; i < lineas.size(); i++) if (lineas.get(i).contains(fragmento)) return i;
+  private static int indiceDe(List<String> lineas, String fragmento) { return indiceDeDesde(lineas, fragmento, 0); }
+
+  /**la primera línea desde «desde» que contiene el fragmento (así se salta la norma repetida en el encabezado)*/
+  private static int indiceDeDesde(List<String> lineas, String fragmento, int desde) {
+    for (int i = desde; i < lineas.size(); i++) if (lineas.get(i).contains(fragmento)) return i;
+    return indiceDeDesde0(lineas, fragmento, desde);
+  }
+
+  private static int indiceDeDesde0(List<String> lineas, String fragmento, int desde) {
+    for (int i = 0; i < Math.min(desde, lineas.size()); i++) if (lineas.get(i).contains(fragmento)) return i;
     return -1;
+  }
+
+  /**donde termina la descripción: la caja de duración, modalidad y fechas, o los datos del pie*/
+  private static boolean esFinDeDescripcion(String linea) {
+    String c = compacto(linea);
+    return c.startsWith("duracion") || c.startsWith("modalidad") || c.startsWith("fechasdelcurso") || c.startsWith("entrenador")
+        || c.startsWith("fechadeemision") || c.matches("^\\d+(horas?|h)$");
   }
 
   /**texto entre la línea que empieza con «desde» (sin esa etiqueta) y la que empieza con «hasta»*/

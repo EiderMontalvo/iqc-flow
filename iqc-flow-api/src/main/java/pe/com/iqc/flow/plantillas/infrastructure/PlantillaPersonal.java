@@ -7,7 +7,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import pe.com.iqc.flow.plantillas.GeneradorPdfCertificado.CertificadoPersonal;
 import pe.com.iqc.flow.plantillas.infrastructure.Lienzo.Trozo;
@@ -17,19 +16,23 @@ import pe.com.iqc.flow.plantillas.infrastructure.Lienzo.Trozo;
  *el borde superior izquierdo, con la línea base de cada texto
  */
 final class PlantillaPersonal {
-  private static final Pattern TIPO_DE_CURSO = Pattern.compile("^(.*?)\\s+en\\s+base\\s+a\\b.*$", Pattern.CASE_INSENSITIVE);
+  /**encabezado de la franja en todos los certificados de capacitación de IQC (como el original)*/
+  static final String ENCABEZADO = "CURSO DE AUDITOR LÍDER EN BASE A LA 17024:2012";
+  private static final Pattern TRANSICION = Pattern.compile("transici[oó]n", Pattern.CASE_INSENSITIVE);
 
   private static final float CENTRO_PAGINA = 421f;
-  private static final float ANCHO_TEXTO = 640f, ANCHO_DESCRIPCION = 305f;
+  private static final float ANCHO_TEXTO = 640f, ANCHO_TEMA = 420f, ANCHO_DETALLE = 480f;
 
   // Franja azul oscuro
   private static final float LOGO_X = 43f, LOGO_Y = 4.5f, LOGO_ANCHO = 156f, LOGO_ALTO_MAXIMO = 78.5f;
   private static final float X_TITULO = 285f, Y_TITULO = 48f, X_SUBTITULO = 287f, Y_SUBTITULO = 76f;
 
-  // Cuerpo
-  private static final float Y_PRESENTE = 152f, Y_NOMBRE = 187f, Y_DOCUMENTO = 217f, Y_INTRO = 241f;
-  private static final float Y_NORMA = 266f, Y_RELACION = 288f;
-  private static final float Y_DESCRIPCION = 311f, INTERLINEA_DESCRIPCION = 17f, SALTO_TEMA = 19f, SALTO_DETALLE = 20f;
+  // Cuerpo: líneas base medidas en el original del sistema anterior (01/12/2026)
+  private static final float Y_PRESENTE = 152f, Y_NOMBRE = 195.2f, Y_DOCUMENTO = 219.7f, Y_INTRO = 242.8f, Y_NORMA = 275.5f;
+  // la raya azul bajo el nombre está en el fondo (fondos/personal.pdf), a 210 pt como en el original: no se dibuja aquí
+  private static final float Y_SISTEMA = 297f, Y_TEMA = 322f, INTERLINEA_TEMA = 15f, Y_DETALLE = 344.5f, INTERLINEA_DETALLE = 14.1f;
+  // línea opcional «En relación con …» (subtítulo): bajo la norma, y empuja lo de abajo
+  private static final float Y_RELACION = 293f, SALTO_RELACION = 16f;
 
   // Caja gris de datos del curso
   private static final float[] X_COLUMNAS = {90f, 279f, 480f};
@@ -47,7 +50,7 @@ final class PlantillaPersonal {
   private final ContextoPdf c;
   private final Lienzo l;
 
-  private final Estilo franjaTitulo, franjaSubtitulo, presente, nombre, documento, norma, relacion, tema, detalleNegrita,
+  private final Estilo franjaTitulo, franjaSubtitulo, presente, nombre, documento, norma, relacion, sistema, tema,
       detalle, rotulo, valor, dato, firmante, firmaCargo, legal, legalNegrita, enlace;
 
   PlantillaPersonal(ContextoPdf contexto) {
@@ -57,13 +60,14 @@ final class PlantillaPersonal {
     franjaTitulo = new Estilo(f.helveticaNegrita(), 32f, Paleta.BLANCO);
     franjaSubtitulo = new Estilo(f.helvetica(), 10f, Paleta.BLANCO);
     presente = new Estilo(f.helvetica(), 12f, Paleta.PERSONAL_TEXTO);
-    nombre = new Estilo(f.helveticaNegrita(), 23f, Paleta.PERSONAL_TITULO);
-    documento = new Estilo(f.helveticaNegrita(), 10f, Paleta.PERSONAL_DOCUMENTO);
-    norma = new Estilo(f.helveticaNegrita(), 25f, Paleta.PERSONAL_TITULO);
+    // Tamaños del original: nombre 31, norma 27, sistema de gestión 17, tema 12 y detalle 10 (Arial = Helvetica en métricas)
+    nombre = new Estilo(f.helveticaNegrita(), 31f, Paleta.PERSONAL_TITULO);
+    documento = new Estilo(f.helvetica(), 9f, Paleta.PERSONAL_DOCUMENTO);
+    norma = new Estilo(f.helveticaNegrita(), 27f, Paleta.PERSONAL_TITULO);
     relacion = new Estilo(f.helveticaNegrita(), 10f, Paleta.PERSONAL_ACENTO);
-    tema = new Estilo(f.helveticaNegrita(), 14f, Paleta.PERSONAL_TEXTO);
-    detalleNegrita = new Estilo(f.helveticaNegrita(), 11f, Paleta.PERSONAL_TEXTO);
-    detalle = new Estilo(f.helvetica(), 11f, Paleta.PERSONAL_TEXTO);
+    sistema = new Estilo(f.helveticaNegrita(), 17f, Paleta.PERSONAL_TEXTO);
+    tema = new Estilo(f.helvetica(), 12f, Paleta.PERSONAL_TEXTO);
+    detalle = new Estilo(f.helvetica(), 10f, Paleta.PERSONAL_TEXTO);
     rotulo = new Estilo(f.helveticaNegrita(), 9f, Paleta.PERSONAL_ACENTO);
     valor = new Estilo(f.helveticaNegrita(), 13f, Paleta.PERSONAL_TEXTO);
     dato = new Estilo(f.helvetica(), 10f, Paleta.PERSONAL_TEXTO);
@@ -77,38 +81,45 @@ final class PlantillaPersonal {
   void dibujar(CertificadoPersonal d) {
     dibujarFranja(d);
     l.texto("Por la presente se certifica que", presente, CENTRO_PAGINA, Y_PRESENTE, CENTRO);
-    l.texto(d.nombres(), l.queCabe(d.nombres(), nombre, 12f, ANCHO_TEXTO), CENTRO_PAGINA, Y_NOMBRE, CENTRO);
+    String nombres = d.nombres().toUpperCase(Locale.ROOT);
+    l.texto(nombres, l.queCabe(nombres, nombre, 16f, ANCHO_TEXTO), CENTRO_PAGINA, Y_NOMBRE, CENTRO);
     if (hay(d.numeroDocumento())) {
-      l.texto((hay(d.tipoDocumento()) ? d.tipoDocumento() + " " : "") + d.numeroDocumento(), documento, CENTRO_PAGINA,
+      l.texto((hay(d.tipoDocumento()) ? d.tipoDocumento() + ": " : "") + d.numeroDocumento(), documento, CENTRO_PAGINA,
           Y_DOCUMENTO, CENTRO);
     }
-    l.texto(introduccion(d.curso()), presente, CENTRO_PAGINA, Y_INTRO, CENTRO);
+    l.texto(introduccion(d.descripcion()), presente, CENTRO_PAGINA, Y_INTRO, CENTRO);
     l.texto(tituloNorma(d), norma, CENTRO_PAGINA, Y_NORMA, CENTRO);
-    if (hay(d.subtitulo())) l.texto(d.subtitulo(), relacion, CENTRO_PAGINA, Y_RELACION, CENTRO);
-    dibujarDescripcion(d.descripcion());
+    float salto = 0f;
+    if (hay(d.subtitulo())) {
+      l.texto(d.subtitulo(), relacion, CENTRO_PAGINA, Y_RELACION, CENTRO);
+      salto = SALTO_RELACION;
+    }
+    // el sistema de gestión (campo curso), como en el original; sin norma, el curso ya es el título grande
+    if (hay(d.normaReferencia())) l.texto(d.curso(), l.queCabe(d.curso(), sistema, 12f, ANCHO_TEXTO), CENTRO_PAGINA, Y_SISTEMA + salto, CENTRO);
+    dibujarDescripcion(d.descripcion(), salto);
     dibujarCaja(d);
     dibujarDatosYFirma(d);
     dibujarLegal(d.urlConsulta());
   }
 
   /**
-   *la descripción admite hasta tres párrafos (separados por salto de línea), como el original: el tema en negrita
-   *grande (hasta dos líneas), el sistema en negrita y el detalle en regular
+   *la descripción, como en el original: la primera línea es el tema («Curso de interpretación y auditor líder», 12 pt) y
+   *las siguientes, el detalle en 10 pt (cada salto de línea se respeta; una línea larga se parte)
    */
-  private void dibujarDescripcion(String descripcion) {
+  private void dibujarDescripcion(String descripcion, float salto) {
     if (!hay(descripcion)) return;
     String[] parrafos = descripcion.strip().split("\\R+");
-    List<String> lineas = l.ajustar(parrafos[0], tema, ANCHO_DESCRIPCION);
-    float y = Y_DESCRIPCION;
-    for (int i = 0; i < Math.min(lineas.size(), 2); i++) {
-      l.texto(lineas.get(i), tema, CENTRO_PAGINA, y + i * INTERLINEA_DESCRIPCION, CENTRO);
+    List<String> lineasTema = l.ajustar(parrafos[0].strip(), tema, ANCHO_TEMA);
+    float y = Y_TEMA + salto;
+    for (int i = 0; i < Math.min(lineasTema.size(), 2); i++) l.texto(lineasTema.get(i), tema, CENTRO_PAGINA, y + i * INTERLINEA_TEMA, CENTRO);
+    y = Y_DETALLE + salto + (Math.min(lineasTema.size(), 2) - 1) * INTERLINEA_TEMA;
+    int dibujadas = 0;
+    for (int p = 1; p < parrafos.length && dibujadas < 3; p++) {
+      for (String linea : l.ajustar(parrafos[p].strip(), detalle, ANCHO_DETALLE)) {
+        if (dibujadas == 3) break;
+        l.texto(linea, detalle, CENTRO_PAGINA, y + dibujadas++ * INTERLINEA_DETALLE, CENTRO);
+      }
     }
-    y += (Math.min(lineas.size(), 2) - 1) * INTERLINEA_DESCRIPCION;
-    if (parrafos.length > 1) {
-      y += SALTO_TEMA;
-      l.texto(parrafos[1], detalleNegrita, CENTRO_PAGINA, y, CENTRO);
-    }
-    if (parrafos.length > 2) l.texto(parrafos[2], detalle, CENTRO_PAGINA, y + SALTO_DETALLE, CENTRO);
   }
 
   private void dibujarFranja(CertificadoPersonal d) {
@@ -118,7 +129,7 @@ final class PlantillaPersonal {
     float escala = Math.min(1f, LOGO_ALTO_MAXIMO / alto);
     l.imagen(logo, LOGO_X, LOGO_Y, LOGO_ANCHO * escala, alto * escala);
     l.texto("CERTIFICADO", franjaTitulo, X_TITULO, Y_TITULO, IZQUIERDA);
-    l.texto(d.curso().toUpperCase(Locale.ROOT), franjaSubtitulo, X_SUBTITULO, Y_SUBTITULO, IZQUIERDA);
+    l.texto(ENCABEZADO, franjaSubtitulo, X_SUBTITULO, Y_SUBTITULO, IZQUIERDA);
   }
 
   private void dibujarCaja(CertificadoPersonal d) {
@@ -160,16 +171,15 @@ final class PlantillaPersonal {
         new Trozo(".", legal)));
     float y = l.parrafo(general, X_LEGAL, ANCHO_LEGAL, Y_LEGAL, INTERLINEA_LEGAL, true, 10) + INTERLINEA_LEGAL;
     l.parrafo(List.of(new Trozo("Peru Representative:", legalNegrita),
-        new Trozo(" Jr. Abancay No. 425 Urb. San Carlos Third Floor, Office 301 Junin - Huancayo Huancayo Republic of Peru. "
+        new Trozo(" AV. JEAN JACQUES ROUSSEAU NRO. 326 URB. SAN BORJA NORTE LIMA - LIMA - SAN BORJA. "
             + "Tel: +51- 923980697. E-mail: administracion@iqcperu.com. RUC No: 20604476691.", legal)),
         X_LEGAL, ANCHO_LEGAL, y, INTERLINEA_LEGAL, true, 4);
   }
 
-  /**«Curso de auditor líder en base a la 17024:2012» → «ha completado con éxito el curso de auditor líder en»*/
-  private static String introduccion(String curso) {
-    Matcher tipo = TIPO_DE_CURSO.matcher(curso.strip());
-    String tema = tipo.matches() ? tipo.group(1) : "curso";
-    return "ha completado con éxito el " + tema.substring(0, 1).toLowerCase(Locale.ROOT) + tema.substring(1) + " en";
+  /**«ha completado con éxito la capacitación en», o «… la capacitación de transición interna en» si es un curso de transición*/
+  static String introduccion(String descripcion) {
+    boolean transicion = descripcion != null && TRANSICION.matcher(descripcion).find();
+    return "ha completado con éxito la capacitación " + (transicion ? "de transición interna " : "") + "en";
   }
 
   /**«ISO 27701:2025»; sin norma de referencia, el nombre del curso*/

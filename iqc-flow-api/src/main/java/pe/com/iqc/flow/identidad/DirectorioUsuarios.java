@@ -19,4 +19,10 @@ public interface DirectorioUsuarios {
 
   /**usuarios activos de la organización que tienen el permiso por alguno de sus roles*/
   List<UsuarioResumen> activosConPermiso(UUID organizacionId, String permiso);
+
+  /**usuarios activos de la organización que tienen ese rol (código), por nombre*/
+  List<UsuarioResumen> activosConRol(UUID organizacionId, String rol);
+
+  /**los códigos de rol de un usuario (vacío si no existe)*/
+  java.util.Set<String> roles(UUID usuarioId);
 }

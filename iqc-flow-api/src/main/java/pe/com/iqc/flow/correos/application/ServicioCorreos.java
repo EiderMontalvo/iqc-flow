@@ -41,8 +41,8 @@ public class ServicioCorreos {
       throw new ReglaNegocioException("DEMASIADAS_PRUEBAS", "Espera unos segundos antes de mandar otra prueba.");
     }
     try {
-      envio.enviar(cuenta, new Mensaje(para, "Prueba de correo de IQC Flow",
-          "Este es un correo de prueba enviado desde IQC Flow.\n\nSi lo recibiste, el envío de correos está bien configurado. Puedes borrarlo."));
+      envio.enviar(cuenta, new Mensaje(para, "Prueba de correo de IQC Core",
+          "Este es un correo de prueba enviado desde IQC Core.\n\nSi lo recibiste, el envío de correos está bien configurado. Puedes borrarlo."));
     } catch (RuntimeException e) {
       if (anterior == null) ultimaPrueba.remove(cuenta); else ultimaPrueba.put(cuenta, anterior);
       throw e;

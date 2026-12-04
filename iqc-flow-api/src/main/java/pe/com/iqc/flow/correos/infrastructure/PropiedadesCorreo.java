@@ -24,7 +24,7 @@ public record PropiedadesCorreo(Map<String, Cuenta> cuentas, @DefaultValue Sincr
     if (asistente == null) asistente = new Asistente(10, 6_000);
   }
 
-  public record Cuenta(String host, @DefaultValue("587") int puerto, String usuario, String clave, @DefaultValue("IQC Flow") String nombreRemitente,
+  public record Cuenta(String host, @DefaultValue("587") int puerto, String usuario, String clave, @DefaultValue("IQC Core") String nombreRemitente,
       String imapHost, @DefaultValue("993") int imapPuerto) {
     public boolean configurado() { return usuario != null && !usuario.isBlank() && clave != null && !clave.isBlank(); }
 

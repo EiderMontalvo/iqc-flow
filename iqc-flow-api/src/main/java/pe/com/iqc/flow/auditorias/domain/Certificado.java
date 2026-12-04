@@ -338,6 +338,25 @@ public class Certificado extends EntidadBase {
     estado = voluntario ? Estado.CANCELADO : Estado.RETIRADO;
   }
 
+  /**
+   *cambio de estado hecho a mano desde la ficha (ADR-056), para lo que no pasa por una decisión del expediente (p. ej. corregir
+   *un certificado importado): emitido ⇄ suspendido, emitido o suspendido → anulado (RETIRADO), y anulado → emitido para
+   *deshacer un error. Borrador, reemplazado y cancelado no se tocan a mano
+   */
+  public void cambiarEstadoManual(Estado nuevo) {
+    boolean valido = switch (estado) {
+      case EMITIDO -> nuevo == Estado.SUSPENDIDO || nuevo == Estado.RETIRADO;
+      case SUSPENDIDO -> nuevo == Estado.EMITIDO || nuevo == Estado.RETIRADO;
+      case RETIRADO -> nuevo == Estado.EMITIDO;
+      default -> false;
+    };
+    if (!valido) {
+      throw new ReglaNegocioException("CAMBIO_DE_ESTADO_NO_PERMITIDO", "Un certificado " + estado.name().toLowerCase() + " no puede pasar a "
+          + nuevo.name().toLowerCase() + " desde aquí.");
+    }
+    estado = nuevo;
+  }
+
   /**otro certificado de la misma norma (renovación, ampliación o reducción) lo sustituye al emitirse*/
   public void reemplazar() {
     if (VIGENTES.contains(estado)) estado = Estado.REEMPLAZADO;

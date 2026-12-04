@@ -77,6 +77,12 @@ class CertificacionIT extends PruebaIntegracion {
             .contentType(MediaType.APPLICATION_JSON).content(decision("OTORGAMIENTO", "ACEPTABLE_CON_OBSERVACIONES", 4)))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.estadoExpediente").value("EN_EMISION"))
+        .andDo(r -> {
+          // la decisión cierra «Tomar la decisión» y crea «Entregar los certificados», que va a Administración
+          var entrega = tarea("expediente:" + id + ":entrega");
+          assertThat(entrega).containsEntry("estado", "PENDIENTE").containsEntry("tipo_codigo", "ENTREGA_CERTIFICADOS");
+          assertThat((String) entrega.get("roles")).contains("ADMINISTRACION_LOGISTICA");
+        })
         .andExpect(jsonPath("$.decision.decisor.id").value(usuarioJefeTecnico.getId().toString()))
         .andExpect(jsonPath("$.certificados", hasSize(2)))
         .andExpect(jsonPath("$.certificados[*].codigo", contains("PE-INA-001" + anio + "0511", "PE-INA-001" + anio + "0211")))
@@ -140,6 +146,7 @@ class CertificacionIT extends PruebaIntegracion {
     mvc.perform(get("/api/v1/expedientes/{id}", id).session(operaciones))
         .andExpect(jsonPath("$.estado").value("ENTREGADO"))
         .andExpect(jsonPath("$.historial[*].hacia", hasItem("EMITIDO")));
+    assertThat(tarea("expediente:" + id + ":entrega")).as("la entrega la cierra sola").containsEntry("estado", "COMPLETADA");
     assertThat(contarBitacora("DECISION_REGISTRADA", "EXITO")).isEqualTo(1);
     assertThat(contarBitacora("CERTIFICADO_EMITIDO", "EXITO")).isEqualTo(2);
   }
@@ -233,6 +240,16 @@ class CertificacionIT extends PruebaIntegracion {
             .content("{\"fechaRealInicio\": \"%s\", \"version\": 2}".formatted(HOY)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.estado").value("EJECUTADA"));
+    // Seguimientos automáticos (ADR-052): ejecutada la Etapa 1, toca programar la Etapa 2
+    assertThat(tarea("expediente:" + id + ":etapa2:programar")).containsEntry("estado", "PENDIENTE").containsEntry("tipo_codigo", "PROGRAMAR_AUDITORIA");
+  }
+
+  /**la tarea automática con esa clave: estado, tipo y los roles de su responsable*/
+  private java.util.Map<String, Object> tarea(String clave) {
+    return jdbc.queryForMap("""
+        SELECT t.estado, t.tipo_codigo, t.titulo, (SELECT string_agg(r.codigo, ',') FROM usuarios_roles ur JOIN roles r ON r.id = ur.rol_id
+          WHERE ur.usuario_id = t.responsable_usuario_id) AS roles
+        FROM tareas_seguimiento t WHERE t.clave_deduplicacion = ? ORDER BY t.creado_en DESC LIMIT 1""", clave);
   }
 
   @Test
@@ -422,12 +439,16 @@ class CertificacionIT extends PruebaIntegracion {
     return id;
   }
 
+  /**con SAE, normas que SAE emite (V24); con los demás esquemas, las de siempre*/
   private String expediente(String esquema) {
+    String normas = "SAE".equals(esquema) ? """
+        [{"norma": "ISO_37001", "edicion": "2025"}, {"norma": "ISO_14001", "edicion": "2015"}]""" : """
+        [{"norma": "ISO_45001", "edicion": "2018"}, {"norma": "ISO_9001", "edicion": "2015"}]""";
     return """
         {"clienteId": "%s", "esquema": "%s", "tipoServicio": "CERTIFICACION_INICIAL",
-         "normas": [{"norma": "ISO_45001", "edicion": "2018"}, {"norma": "ISO_9001", "edicion": "2015"}],
+         "normas": %s,
          "alcance": "Construcción de obras civiles", "numeroContrato": "001-2026"}
-        """.formatted(clienteId, esquema);
+        """.formatted(clienteId, esquema, normas.strip());
   }
 
   private String decision(String tipo, String clasificacion, int version) {

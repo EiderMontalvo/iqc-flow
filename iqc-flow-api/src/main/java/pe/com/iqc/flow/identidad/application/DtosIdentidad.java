@@ -24,6 +24,21 @@ public final class DtosIdentidad {
       Set<@NotBlank String> roles) {
   }
 
+  /**alta con buzón: parteLocal es lo que va antes de @ en el dominio de la empresa (p. ej. «ana.rios»)*/
+  public record SolicitudCrearUsuarioConBuzon(
+      @NotBlank @Size(max = 40) String parteLocal,
+      @NotBlank @Size(max = 200) String nombre,
+      @NotBlank @Size(max = 128) String contrasenaInicial,
+      Set<@NotBlank String> roles) {
+  }
+
+  /**la contraseña del buzón se muestra una sola vez: no se guarda en IQC Flow*/
+  public record UsuarioConBuzonRespuesta(UsuarioRespuesta usuario, String correo, String contrasenaBuzon) {
+  }
+
+  public record EstadoBuzones(boolean disponible, String dominio) {
+  }
+
   /**los campos nulos no se modifican. La versión es obligatoria para detectar ediciones simultáneas*/
   public record SolicitudActualizarUsuario(
       @Size(min = 1, max = 200) String nombre,

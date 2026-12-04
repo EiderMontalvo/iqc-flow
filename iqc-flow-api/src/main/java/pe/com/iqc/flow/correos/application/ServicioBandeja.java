@@ -38,7 +38,6 @@ import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoSincronizacion;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudActualizacion;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudEnvio;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudRespuesta;
-import pe.com.iqc.flow.correos.domain.ClasificadorCorreo;
 import pe.com.iqc.flow.correos.domain.EstadoCorreo;
 import pe.com.iqc.flow.correos.domain.OrigenTipo;
 import pe.com.iqc.flow.correos.infrastructure.AnalizadorMime;
@@ -67,9 +66,10 @@ public class ServicioBandeja {
   private final Bitacora bitacora;
   private final ActorActual actor;
   private final Clock reloj;
+  private final DecisorTipoCorreo decisor;
 
   public ServicioBandeja(RepositorioCorreos repositorio, ConsultaClientes clientes, EnvioCorreo envio, SincronizadorCorreos sincronizador, PropiedadesCorreo propiedades,
-      Bitacora bitacora, ActorActual actor, Clock reloj) {
+      Bitacora bitacora, ActorActual actor, Clock reloj, DecisorTipoCorreo decisor) {
     this.repositorio = repositorio;
     this.clientes = clientes;
     this.envio = envio;
@@ -78,6 +78,7 @@ public class ServicioBandeja {
     this.bitacora = bitacora;
     this.actor = actor;
     this.reloj = reloj;
+    this.decisor = decisor;
   }
 
   /**un archivo para descargar: el nombre ya está saneado*/
@@ -89,7 +90,8 @@ public class ServicioBandeja {
     var zona = reloj.getZone();
     var pagina0 = repositorio.listar(actor.requerido().organizacionId(), new Criterios(vacioANulo(f.cuenta()), f.tipo(), f.estado(), f.texto(),
         f.desde() == null ? null : f.desde().atStartOfDay(zona).toInstant(), f.hasta() == null ? null : f.hasta().plusDays(1).atStartOfDay(zona).toInstant(),
-        Boolean.TRUE.equals(f.sinAtender()), f.responsableId(), Boolean.TRUE.equals(f.incluirPublicidad())), pagina, tamano);
+        Boolean.TRUE.equals(f.sinAtender()), f.responsableId(), Boolean.TRUE.equals(f.incluirPublicidad()),
+        Boolean.TRUE.equals(f.soloNoDeseados())), pagina, tamano);
     return RespuestaPaginada.de(new PageImpl<>(pagina0.filas(), PageRequest.of(pagina, tamano), pagina0.total()));
   }
 
@@ -174,8 +176,9 @@ public class ServicioBandeja {
   }
 
   /**
-   *vuelve a correr las reglas sobre los correos cuyo tipo lo puso una regla (nunca pisa un tipo fijado a mano ni por la IA), con lo guardado:
-   *texto, adjuntos y las cabeceras del .eml para el indicador de envío masivo. No toca el estado ni el cliente. Solo se hace a pedido
+   *vuelve a decidir el tipo de los correos que clasificaron las reglas o la IA (nunca pisa un tipo fijado a mano), igual que al recibirlos
+   *(DecisorTipoCorreo: reglas y, si está encendida, IA), con lo guardado: texto, adjuntos y las cabeceras del .eml para el indicador de envío
+   *masivo. No toca el estado ni el cliente. Solo se hace a pedido; con IA tarda unos segundos por correo
    */
   @PreAuthorize("hasAuthority('correos:responder')")
   public ResultadoReclasificacion reclasificar() {
@@ -187,8 +190,10 @@ public class ServicioBandeja {
         revisados++;
         boolean cliente = clientes.clientePorCorreoDeContacto(org, c.remitenteCorreo()).isPresent();
         boolean masivo = repositorio.eml(org, c.id()).map(AnalizadorMime::esMasivo).orElse(false);
-        var nueva = ClasificadorCorreo.clasificar(new ClasificadorCorreo.Entrada(c.asunto(), c.texto(), c.nombresAdjuntos(), cliente, masivo, c.remitenteCorreo()));
-        if (nueva.tipo() != c.tipo() && repositorio.cambiarTipoPorRegla(org, c.id(), nueva.tipo(), nueva.motivo())) cambiaron++;
+        var nueva = decisor.decidir(org, new DecisorTipoCorreo.Correo(c.cuenta(), c.remitenteCorreo(), cliente, masivo, c.nombresAdjuntos(), c.asunto(), c.texto()));
+        boolean otroTipo = nueva.tipo() != c.tipo();
+        // también se guarda si solo cambió quién lo decidió (las reglas antes, la IA ahora): así el motivo que se ve es el vigente
+        if ((otroTipo || nueva.origen() != c.origen()) && repositorio.cambiarTipoAutomatico(org, c.id(), nueva.tipo(), nueva.origen(), nueva.motivo()) && otroTipo) cambiaron++;
         ultimo = c.id();
       }
     }
@@ -196,7 +201,7 @@ public class ServicioBandeja {
     return new ResultadoReclasificacion(revisados, cambiaron);
   }
 
-  /**pasa a DESCARTADO toda la PUBLICIDAD que sigue NUEVO; la que alguien ya tomó (EN_CURSO) no se toca. No se descarta sola: lo decide una persona*/
+  /**pasa a DESCARTADO todo lo no deseado (publicidad, rebotes, sospechosos) que sigue NUEVO; lo que alguien ya tomó (EN_CURSO) no se toca. No se descarta sola: lo decide una persona*/
   @PreAuthorize("hasAuthority('correos:responder')")
   public ResultadoDescarte descartarPublicidad() {
     int descartados = repositorio.descartarPublicidadNueva(actor.requerido().organizacionId());

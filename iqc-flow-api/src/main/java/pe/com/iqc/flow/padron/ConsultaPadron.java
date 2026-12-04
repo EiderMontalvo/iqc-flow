@@ -90,7 +90,7 @@ public class ConsultaPadron {
   private String consultar(String accion, String parametro, String numero) {
     URI uri = URI.create(base + "?accion=" + accion + "&" + parametro + "=" + URLEncoder.encode(numero, StandardCharsets.UTF_8));
     HttpRequest pedido = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
-        .header("User-Agent", "Mozilla/5.0 (IQC Flow)").header("Accept", "application/json, text/plain, */*").GET().build();
+        .header("User-Agent", "Mozilla/5.0 (IQC Core)").header("Accept", "application/json, text/plain, */*").GET().build();
     try {
       HttpResponse<String> r = http.send(pedido, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
       if (r.statusCode() != 200) throw new IOException("SUNAT respondió " + r.statusCode());

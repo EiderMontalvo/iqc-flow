@@ -2,14 +2,20 @@ package pe.com.iqc.flow.correos.infrastructure;
 
 import jakarta.mail.Authenticator;
 import jakarta.mail.AuthenticationFailedException;
+import jakarta.activation.DataHandler;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
+import jakarta.mail.Part;
 import jakarta.mail.PasswordAuthentication;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
+import jakarta.mail.internet.MimeUtility;
+import jakarta.mail.util.ByteArrayDataSource;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
@@ -21,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.correos.EnvioCorreo;
+import pe.com.iqc.flow.correos.EnvioCorreo.Adjunto;
 import pe.com.iqc.flow.correos.infrastructure.PropiedadesCorreo.Cuenta;
 
 /**
@@ -31,6 +38,8 @@ import pe.com.iqc.flow.correos.infrastructure.PropiedadesCorreo.Cuenta;
 class EnvioCorreoSmtp implements EnvioCorreo {
   private static final Logger LOG = LoggerFactory.getLogger(EnvioCorreoSmtp.class);
   private static final int TIEMPO_MS = 15_000;
+  /**un envío no es una lista de distribución*/
+  static final int MAXIMO_DESTINOS = 10;
 
   private final PropiedadesCorreo propiedades;
 
@@ -94,10 +103,12 @@ class EnvioCorreoSmtp implements EnvioCorreo {
     if (m.asunto().contains("\r") || m.asunto().contains("\n")) {
       throw new ReglaNegocioException("CORREO_INVALIDO", "El asunto no puede tener saltos de línea.");
     }
-    InternetAddress destino;
+    InternetAddress[] destinos;
     try {
-      destino = new InternetAddress(m.para(), true);
-      destino.validate();
+      if (m.para().contains("\r") || m.para().contains("\n")) throw new AddressException("salto de línea");
+      destinos = InternetAddress.parse(m.para(), true);
+      if (destinos.length == 0 || destinos.length > MAXIMO_DESTINOS) throw new AddressException("cantidad");
+      for (InternetAddress d : destinos) d.validate();
     } catch (AddressException e) {
       throw new ReglaNegocioException("CORREO_INVALIDO", "La dirección de destino no es válida.");
     }
@@ -107,10 +118,29 @@ class EnvioCorreoSmtp implements EnvioCorreo {
     } catch (UnsupportedEncodingException e) {
       throw new MessagingException("Nombre de remitente no codificable", e);
     }
-    correo.setRecipient(Message.RecipientType.TO, destino);
+    correo.setRecipients(Message.RecipientType.TO, destinos);
     correo.setSubject(m.asunto(), StandardCharsets.UTF_8.name());
     correo.setSentDate(new Date());
-    correo.setText(m.texto(), StandardCharsets.UTF_8.name());
+    if (m.adjuntos().isEmpty()) {
+      correo.setText(m.texto(), StandardCharsets.UTF_8.name());
+    } else {
+      MimeMultipart partes = new MimeMultipart("mixed");
+      MimeBodyPart texto = new MimeBodyPart();
+      texto.setText(m.texto(), StandardCharsets.UTF_8.name());
+      partes.addBodyPart(texto);
+      for (Adjunto a : m.adjuntos()) {
+        MimeBodyPart parte = new MimeBodyPart();
+        parte.setDataHandler(new DataHandler(new ByteArrayDataSource(a.contenido(), a.tipoContenido())));
+        try {
+          parte.setFileName(MimeUtility.encodeText(cabeceraSegura(a.nombre()), StandardCharsets.UTF_8.name(), null));
+        } catch (UnsupportedEncodingException e) {
+          throw new MessagingException("Nombre de adjunto no codificable", e);
+        }
+        parte.setDisposition(Part.ATTACHMENT);
+        partes.addBodyPart(parte);
+      }
+      correo.setContent(partes);
+    }
     if (m.enRespuestaA() != null) {
       correo.setHeader("In-Reply-To", cabeceraSegura(m.enRespuestaA()));
       String referencias = m.referencias() == null || m.referencias().isBlank() ? m.enRespuestaA() : m.referencias() + " " + m.enRespuestaA();

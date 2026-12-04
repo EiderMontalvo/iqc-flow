@@ -63,7 +63,7 @@ public class PublicadorPersonales {
   record PersonalPublico(UUID id, String marcaPais, String marcaNombre, String urlConsulta, String codigo, String nombres,
       String tipoDocumento, String numeroDocumento, String curso, String normaReferencia, String normaAnio, String subtitulo,
       String descripcion, BigDecimal duracionHoras, String modalidad, LocalDate fechaInicio, LocalDate fechaFin,
-      LocalDate fechaEmision, String entrenador, String estado, UUID tokenPdf, UUID documentoPdfId) {
+      LocalDate fechaEmision, String entrenador, String estado, UUID tokenPdf, UUID documentoPdfId, String urlDocumentoLegado) {
   }
 
   /**[publicados, sin cambios, fallidos]*/
@@ -84,8 +84,10 @@ public class PublicadorPersonales {
         PersonalPublico publico = new PersonalPublico(c.getId(), marca.codigoPais(), marca.nombre(), marca.urlConsulta(),
             c.getCodigo(), p.getNombres(), p.getTipoDocumento(), p.getNumeroDocumento(), c.getCurso(), c.getNormaReferencia(),
             c.getNormaAnio(), c.getSubtitulo(), c.getDescripcion(), c.getDuracionHoras(), c.getModalidad(), c.getFechaInicio(),
-            c.getFechaFin(), c.getFechaEmision(), c.getEntrenador(), c.getEstado().name(), c.getTokenPdf(), c.getDocumentoPdfId());
-        String huella = huella(publico);
+            c.getFechaFin(), c.getFechaEmision(), c.getEntrenador(), c.getEstado().name(), c.getTokenPdf(), c.getDocumentoPdfId(),
+            c.getUrlDocumentoLegado());
+        // Anulado por error de registro: nunca debió existir, se retira de la consulta en vez de mostrarse como anulado
+        String huella = c.isAnuladoPorError() ? huella("OCULTO:" + publico) : huella(publico);
         String previo = registro.getPaisPublicado();
         if (!forzar && huella.equals(registro.getHuella()) && marca.codigoPais().equals(previo)) {
           cuenta[1]++;
@@ -93,6 +95,13 @@ public class PublicadorPersonales {
         }
         BaseConsulta destino = bases.de(marca.codigoPais()).orElseThrow(() -> new IllegalStateException(
             "No hay base de consulta configurada para " + marca.codigoPais()));
+        if (c.isAnuladoPorError()) {
+          retirarDeLaConsulta(c.getId());
+          registro.publicado(huella, marca.codigoPais(), Instant.now(reloj));
+          publicaciones.save(registro);
+          cuenta[0]++;
+          continue;
+        }
         escribir(destino, c, publico);
         if (previo != null && !previo.equals(marca.codigoPais()) && !bases.comparten(previo, marca.codigoPais())) {
           bases.de(previo).ifPresent(b -> b.enTransaccion(j -> j.update("DELETE FROM personales_publicos WHERE id = ?", c.getId())));
@@ -110,6 +119,13 @@ public class PublicadorPersonales {
     return cuenta;
   }
 
+  /**lo borra de todas las bases públicas (su PDF publicado se va en cascada): anulado por error o eliminado*/
+  public void retirarDeLaConsulta(UUID id) {
+    for (String pais : bases.paises()) {
+      bases.de(pais).ifPresent(b -> b.enTransaccion(j -> j.update("DELETE FROM personales_publicos WHERE id = ?", id)));
+    }
+  }
+
   private void escribir(BaseConsulta base, CertificadoPersonal c, PersonalPublico p) {
     DocumentoReferencia pdf = p.documentoPdfId() == null ? null
         : documentos.buscar(c.getOrganizacionId(), p.documentoPdfId()).orElse(null);
@@ -122,8 +138,8 @@ public class PublicadorPersonales {
           INSERT INTO personales_publicos (id, marca_pais, marca_nombre, url_consulta, codigo, titular_nombres,
             titular_tipo_documento, titular_numero_documento, curso, norma_referencia, norma_anio, subtitulo, descripcion,
             duracion_horas, modalidad, fecha_inicio, fecha_fin, fecha_emision, entrenador, estado, token_pdf, tiene_pdf,
-            actualizado_en)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            url_documento_legado, actualizado_en)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET marca_pais = EXCLUDED.marca_pais, marca_nombre = EXCLUDED.marca_nombre,
             url_consulta = EXCLUDED.url_consulta, codigo = EXCLUDED.codigo, titular_nombres = EXCLUDED.titular_nombres,
             titular_tipo_documento = EXCLUDED.titular_tipo_documento, titular_numero_documento = EXCLUDED.titular_numero_documento,
@@ -131,11 +147,12 @@ public class PublicadorPersonales {
             subtitulo = EXCLUDED.subtitulo, descripcion = EXCLUDED.descripcion, duracion_horas = EXCLUDED.duracion_horas,
             modalidad = EXCLUDED.modalidad, fecha_inicio = EXCLUDED.fecha_inicio, fecha_fin = EXCLUDED.fecha_fin,
             fecha_emision = EXCLUDED.fecha_emision, entrenador = EXCLUDED.entrenador, estado = EXCLUDED.estado,
-            token_pdf = EXCLUDED.token_pdf, tiene_pdf = EXCLUDED.tiene_pdf, actualizado_en = EXCLUDED.actualizado_en
+            token_pdf = EXCLUDED.token_pdf, tiene_pdf = EXCLUDED.tiene_pdf,
+            url_documento_legado = EXCLUDED.url_documento_legado, actualizado_en = EXCLUDED.actualizado_en
           """, p.id(), p.marcaPais(), p.marcaNombre(), p.urlConsulta(), p.codigo(), p.nombres(), p.tipoDocumento(),
           p.numeroDocumento(), p.curso(), p.normaReferencia(), p.normaAnio(), p.subtitulo(), p.descripcion(), p.duracionHoras(),
           p.modalidad(), fecha(p.fechaInicio()), fecha(p.fechaFin()), fecha(p.fechaEmision()), p.entrenador(), p.estado(),
-          p.tokenPdf(), pdf != null, ahora);
+          p.tokenPdf(), pdf != null, p.urlDocumentoLegado(), ahora);
       if (pdf == null) {
         jdbc.update("DELETE FROM documentos_personales_publicos WHERE certificado_id = ?", p.id());
       } else if (contenido != null) {
@@ -151,9 +168,12 @@ public class PublicadorPersonales {
 
   private static Date fecha(LocalDate f) { return f == null ? null : Date.valueOf(f); }
 
-  static String huella(PersonalPublico p) {
+  static String huella(PersonalPublico p) { return huella(p.toString()); }
+
+  /**SHA-256 en hexadecimal: siempre 64 caracteres, lo que mide la columna huella*/
+  static String huella(String texto) {
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(p.toString().getBytes(StandardCharsets.UTF_8)));
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(texto.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }

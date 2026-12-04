@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import pe.com.iqc.flow.cartas.domain.TipoCarta;
 
-/**tablas cartas y firmas_usuario (V21), con JdbcTemplate*/
+/**tablas cartas y firmas_usuario (V21) y cartas_envios (V29), con JdbcTemplate*/
 @Repository
 public class RepositorioCartas {
   private final JdbcTemplate jdbc;
@@ -23,6 +23,31 @@ public class RepositorioCartas {
   }
 
   public record FilaFirma(UUID usuarioId, UUID documentoId, String nombreMostrado, String cargo, Instant actualizadoEn) {
+  }
+
+  public record FilaEnvio(UUID id, UUID cartaId, String cuenta, String para, String asunto, String mensajeId, UUID enviadoPor, Instant enviadoEn) {
+  }
+
+  public void insertarEnvio(UUID organizacionId, FilaEnvio e) {
+    jdbc.update("""
+        INSERT INTO cartas_envios (id, organizacion_id, carta_id, cuenta, para, asunto, mensaje_id, enviado_por, enviado_en)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", e.id(), organizacionId, e.cartaId(), e.cuenta(), e.para(), e.asunto(), e.mensajeId(),
+        e.enviadoPor(), Timestamp.from(e.enviadoEn()));
+  }
+
+  /**envíos de las cartas dadas, el más reciente primero*/
+  public List<FilaEnvio> envios(UUID organizacionId, List<UUID> cartaIds) {
+    if (cartaIds.isEmpty()) return List.of();
+    return jdbc.query("""
+        SELECT id, carta_id, cuenta, para, asunto, mensaje_id, enviado_por, enviado_en FROM cartas_envios
+        WHERE organizacion_id = ? AND carta_id = ANY (?) ORDER BY enviado_en DESC""",
+        (rs, i) -> new FilaEnvio(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getString(5),
+            rs.getString(6), rs.getObject(7, UUID.class), rs.getTimestamp(8).toInstant()),
+        organizacionId, cartaIds.toArray(UUID[]::new));
+  }
+
+  public void eliminar(UUID organizacionId, UUID id) {
+    jdbc.update("DELETE FROM cartas WHERE organizacion_id = ? AND id = ?", organizacionId, id);
   }
 
   public void insertar(UUID organizacionId, FilaCarta c) {

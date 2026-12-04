@@ -66,7 +66,8 @@ class RellenadorDocxTest {
   @Test
   void conLibreOfficeElPdfLlevaElCierreEnLaUltimaPagina() throws Exception {
     ConvertidorPdf convertidor = new ConvertidorPdf(new PropiedadesCartas("soffice", Duration.ofSeconds(90), "Lima",
-        new PropiedadesCartas.Empresa("IQC PERÚ S.A.C.", "20604476691", "Lima"), new PropiedadesCartas.Membrete("Huancayo", "980", "a@b.pe")));
+        new PropiedadesCartas.Empresa("IQC PERÚ S.A.C.", "20604476691", "Lima"), new PropiedadesCartas.Membrete("Huancayo", "980", "a@b.pe"),
+        new PropiedadesCartas.Firmante("Fiorella Anabel Tenorio Alfaro", "Gerente General")));
     assumeTrue(convertidor.disponible(), "LibreOffice no está instalado en este equipo");
     byte[] pdf = convertidor.aPdf(llenar(TipoCarta.SUSPENSION_PAGO, Map.of()));
     try (PDDocument d = Loader.loadPDF(pdf)) {

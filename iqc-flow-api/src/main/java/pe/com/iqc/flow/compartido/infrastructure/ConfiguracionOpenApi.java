@@ -10,9 +10,9 @@ public class ConfiguracionOpenApi {
   @Bean
   OpenAPI documentacionApi() {
     return new OpenAPI().info(new Info()
-        .title("IQC Flow API")
+        .title("IQC Core API")
         .version("v1")
-        .description("API interna de IQC Flow. Autenticación por sesión (cookie IQCFLOWSESSION) y token CSRF "
+        .description("API interna de IQC Core. Autenticación por sesión (cookie IQCFLOWSESSION) y token CSRF "
             + "en la cabecera X-XSRF-TOKEN para las operaciones que modifican datos."));
   }
 }

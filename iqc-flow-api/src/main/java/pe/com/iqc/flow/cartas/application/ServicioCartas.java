@@ -1,5 +1,6 @@
 package pe.com.iqc.flow.cartas.application;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
@@ -34,12 +35,14 @@ import pe.com.iqc.flow.cartas.infrastructure.PropiedadesCartas;
 import pe.com.iqc.flow.cartas.infrastructure.RellenadorDocx;
 import pe.com.iqc.flow.cartas.infrastructure.RepositorioCartas;
 import pe.com.iqc.flow.cartas.infrastructure.RepositorioCartas.FilaCarta;
+import pe.com.iqc.flow.cartas.infrastructure.RepositorioCartas.FilaEnvio;
 import pe.com.iqc.flow.cartas.infrastructure.RepositorioCartas.FilaFirma;
 import pe.com.iqc.flow.catalogos.ServicioCatalogos;
 import pe.com.iqc.flow.catalogos.ServicioCatalogos.NormaCatalogo;
 import pe.com.iqc.flow.certificaciones.MarcasPais;
 import pe.com.iqc.flow.clientes.ClienteReferencia;
 import pe.com.iqc.flow.clientes.ConsultaClientes;
+import pe.com.iqc.flow.clientes.ConsultaClientes.ContactoCorreo;
 import pe.com.iqc.flow.compartido.api.RespuestaPaginada;
 import pe.com.iqc.flow.compartido.bitacora.Bitacora;
 import pe.com.iqc.flow.compartido.bitacora.EntradaBitacora;
@@ -48,6 +51,9 @@ import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.infrastructure.Correlativos;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
+import pe.com.iqc.flow.correos.EnvioCorreo;
+import pe.com.iqc.flow.correos.EnvioCorreo.Adjunto;
+import pe.com.iqc.flow.correos.EnvioCorreo.Mensaje;
 import pe.com.iqc.flow.documentos.CategoriaDocumento;
 import pe.com.iqc.flow.documentos.ServicioDocumentos;
 import pe.com.iqc.flow.identidad.DirectorioUsuarios;
@@ -56,14 +62,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  *cartas a clientes desde las plantillas Word de plantillas/cartas: se arman con los datos del cliente, de sus
- *certificados, de la marca de su país y de quien firma; se revisan en una vista previa y al emitirlas reciben un número
- *CAR-AAAA-0001 y su PDF queda guardado. También guarda la firma de cada persona (la sube ella misma)
+ *certificados, de la marca de su país; se revisan en una vista previa y al emitirlas reciben un número
+ *CAR-AAAA-0001 y su PDF queda guardado. Todas llevan la firma de la Gerencia General, la misma de los certificados
  */
 @Service
 public class ServicioCartas {
   private static final ZoneId LIMA = ZoneId.of("America/Lima");
   private static final DateTimeFormatter FECHA_TEXTO = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-PE"));
+  /**cuenta con la que se proponen los envíos: es el correo que figura en el membrete de las cartas*/
+  private static final String CUENTA_PREFERIDA = "administracion";
   private static final long FIRMA_MAXIMA = 2 * 1024 * 1024;
+  private static final byte[] FIRMA_GERENCIA = leerFirmaGerencia();
 
   /**pedido de vista previa o de emisión; los campos que no usa el tipo de carta se ignoran*/
   public record SolicitudCarta(@NotNull TipoCarta tipo, @NotNull UUID clienteId, @Size(max = 12) List<UUID> certificadoIds,
@@ -89,8 +98,25 @@ public class ServicioCartas {
   public record Referencia(UUID id, String nombre) {
   }
 
+  /**enviadaEn y enviadaA: el último envío por correo (nulos si nunca se envió)*/
   public record CartaResumen(UUID id, String numero, TipoCarta tipo, String tipoNombre, Referencia cliente, String asunto,
-      LocalDate fecha, String firmante, String creadoPor, Instant creadoEn) {
+      LocalDate fecha, String firmante, String creadoPor, Instant creadoEn, Instant enviadaEn, String enviadaA) {
+  }
+
+  public record Envio(UUID id, String cuenta, String para, String asunto, String enviadoPor, Instant enviadoEn) {
+  }
+
+  public record CuentaCorreo(String cuenta, String remitente) {
+  }
+
+  /**lo que el panel propone al enviar una carta: cuentas que pueden enviar, contactos del cliente con correo, asunto y texto*/
+  public record PropuestaEnvio(List<CuentaCorreo> cuentas, String cuentaSugerida, List<ContactoCorreo> contactos, String asunto,
+      String texto, List<Envio> envios) {
+  }
+
+  /**para: una o varias direcciones separadas por comas o punto y coma*/
+  public record SolicitudEnvio(@NotBlank @Size(max = 40) String cuenta, @NotBlank @Size(max = 1000) String para,
+      @NotBlank @Size(max = 300) String asunto, @NotBlank @Size(max = 20000) String texto) {
   }
 
   public record Archivo(String nombre, String tipoContenido, byte[] contenido) {
@@ -118,11 +144,12 @@ public class ServicioCartas {
   private final Bitacora bitacora;
   private final JsonMapper json;
   private final Clock reloj;
+  private final EnvioCorreo envio;
 
   public ServicioCartas(RepositorioCartas repositorio, RellenadorDocx rellenador, ConvertidorPdf convertidor, PropiedadesCartas propiedades,
       ConsultaClientes clientes, CertificadosPublicables certificados, ServicioCatalogos catalogos, MarcasPais marcas,
       ServicioDocumentos documentos, DirectorioUsuarios usuarios, Correlativos correlativos, ActorActual actorActual,
-      Bitacora bitacora, JsonMapper json, Clock reloj) {
+      Bitacora bitacora, JsonMapper json, Clock reloj, EnvioCorreo envio) {
     this.repositorio = repositorio;
     this.rellenador = rellenador;
     this.convertidor = convertidor;
@@ -138,6 +165,7 @@ public class ServicioCartas {
     this.bitacora = bitacora;
     this.json = json;
     this.reloj = reloj;
+    this.envio = envio;
   }
 
   @PreAuthorize("hasAuthority('cartas:leer')")
@@ -263,9 +291,87 @@ public class ServicioCartas {
     FilaCarta c = carta(org, id);
     DatosGuardados g = json.readValue(c.datos(), DatosGuardados.class);
     ClienteReferencia cliente = cliente(org, c.clienteId());
-    RellenadorDocx.Datos datos = new RellenadorDocx.Datos(g.campos(), g.normas(), g.cuerpo(), imagenes(org, cliente, g.firmanteId()));
+    RellenadorDocx.Datos datos = new RellenadorDocx.Datos(g.campos(), g.normas(), g.cuerpo(), imagenes(org, cliente));
     return new Archivo(c.numero() + ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         rellenador.llenar(plantilla(c.tipo()), datos));
+  }
+
+  // ---------------------------------------------------------------- envío por correo y eliminación
+
+  @Transactional(readOnly = true)
+  @PreAuthorize("hasAuthority('cartas:generar')")
+  public PropuestaEnvio propuestaEnvio(UUID id) {
+    UUID org = actorActual.requerido().organizacionId();
+    FilaCarta c = carta(org, id);
+    ClienteReferencia cliente = cliente(org, c.clienteId());
+    List<CuentaCorreo> cuentas = cuentasQueEnvian();
+    String sugerida = cuentas.stream().map(CuentaCorreo::cuenta).filter(CUENTA_PREFERIDA::equals).findFirst()
+        .orElse(cuentas.isEmpty() ? null : cuentas.get(0).cuenta());
+    var marca = marcas.marca(org, cliente.codigoPais());
+    String contacto = java.util.stream.Stream.of(texto(marca.correo()), texto(marca.telefono())).filter(Objects::nonNull)
+        .collect(Collectors.joining(" · "));
+    String cuerpo = "Estimados señores de " + cliente.razonSocial() + ":\n\n"
+        + "Les hacemos llegar adjunta la carta " + c.numero() + ": «" + c.asunto() + "».\n\n"
+        + "Quedamos atentos a cualquier consulta.\n\n"
+        + "Atentamente,\n" + Objects.requireNonNullElse(texto(marca.nombre()), propiedades.empresa().razonSocial())
+        + (contacto.isEmpty() ? "" : "\n" + contacto);
+    return new PropuestaEnvio(cuentas, sugerida, clientes.contactosConCorreo(cliente.id()), recortar(c.numero() + " – " + c.asunto(), 300),
+        cuerpo, envios(org, c.id()));
+  }
+
+  /**envía la carta emitida, con su PDF adjunto, desde una cuenta de correo de IQC; queda en la carta y en la bitácora*/
+  @Transactional
+  @PreAuthorize("hasAuthority('cartas:generar')")
+  public Envio enviar(UUID id, SolicitudEnvio s) {
+    UsuarioAutenticado actor = actorActual.requerido();
+    UUID org = actor.organizacionId();
+    FilaCarta c = carta(org, id);
+    String cuenta = s.cuenta().strip().toLowerCase(Locale.ROOT);
+    if (cuentasQueEnvian().stream().noneMatch(k -> k.cuenta().equals(cuenta))) {
+      throw new ReglaNegocioException("CORREO_NO_CONFIGURADO", "La cuenta «" + cuenta + "» no puede enviar correos: falta configurarla en el servidor.");
+    }
+    List<String> destinos = java.util.Arrays.stream(s.para().split("[,;\\s]+")).map(String::strip).filter(d -> !d.isEmpty()).distinct().toList();
+    if (destinos.isEmpty()) throw new ReglaNegocioException("CORREO_INVALIDO", "Escribe al menos un correo de destino.");
+    if (destinos.size() > 10) throw new ReglaNegocioException("CORREO_INVALIDO", "Una carta se envía a 10 direcciones como máximo.");
+    String para = String.join(", ", destinos);
+    String asunto = s.asunto().strip();
+    byte[] pdf = documentos.leerContenido(org, c.documentoPdfId());
+    String mensajeId = envio.enviar(cuenta, new Mensaje(para, asunto, s.texto(), List.of(new Adjunto(c.numero() + ".pdf", "application/pdf", pdf))));
+    FilaEnvio fila = new FilaEnvio(UUID.randomUUID(), c.id(), cuenta, para, asunto, mensajeId, actor.id(), Instant.now(reloj));
+    repositorio.insertarEnvio(org, fila);
+    bitacora.registrar(EntradaBitacora.accion("CARTA_ENVIADA").entidad("CARTA", c.id())
+        .estadoNuevo(Map.of("numero", c.numero(), "cuenta", cuenta, "destinos", destinos.stream().map(ServicioCartas::enmascarar).toList())));
+    return envios(org, c.id()).get(0);
+  }
+
+  /**elimina la carta y sus envíos; su número no se reutiliza y la bitácora conserva qué se eliminó y quién lo hizo*/
+  @Transactional
+  @PreAuthorize("hasAuthority('cartas:generar')")
+  public void eliminar(UUID id) {
+    UUID org = actorActual.requerido().organizacionId();
+    FilaCarta c = carta(org, id);
+    int enviada = repositorio.envios(org, List.of(c.id())).size();
+    repositorio.eliminar(org, c.id());
+    bitacora.registrar(EntradaBitacora.accion("CARTA_ELIMINADA").entidad("CARTA", c.id())
+        .estadoAnterior(Map.of("numero", c.numero(), "tipo", c.tipo().name(), "clienteId", c.clienteId().toString(), "asunto", c.asunto(),
+            "vecesEnviada", enviada)));
+  }
+
+  private List<CuentaCorreo> cuentasQueEnvian() {
+    return envio.estados().stream().filter(EnvioCorreo.Estado::configurado).map(e -> new CuentaCorreo(e.cuenta(), e.remitente())).toList();
+  }
+
+  private List<Envio> envios(UUID org, UUID cartaId) {
+    List<FilaEnvio> filas = repositorio.envios(org, List.of(cartaId));
+    Map<UUID, UsuarioResumen> personas = usuarios.buscarPorIds(org, filas.stream().map(FilaEnvio::enviadoPor).collect(Collectors.toSet()));
+    return filas.stream().map(f -> new Envio(f.id(), f.cuenta(), f.para(), f.asunto(),
+        personas.containsKey(f.enviadoPor()) ? personas.get(f.enviadoPor()).nombre() : null, f.enviadoEn())).toList();
+  }
+
+  /**la bitácora guarda los correos enmascarados: «a***@dominio.com»*/
+  static String enmascarar(String correo) {
+    int arroba = correo.indexOf('@');
+    return arroba <= 0 ? "***" : correo.charAt(0) + "***" + correo.substring(arroba);
   }
 
   // ---------------------------------------------------------------- armado de los datos
@@ -301,11 +407,6 @@ public class ServicioCartas {
     String tipoServicio = Objects.requireNonNullElse(texto(s.tipoServicio()), "certificación").toLowerCase(Locale.ROOT);
     String etapa = texto(s.etapa());
 
-    FilaFirma firma = s.firmanteId() == null ? null : repositorio.firma(org, s.firmanteId())
-        .orElseThrow(() -> new ReglaNegocioException("FIRMANTE_SIN_FIRMA", "Esa persona aún no subió su firma en su perfil."));
-    UsuarioResumen firmante = firma == null ? null : usuarios.buscarActivo(org, firma.usuarioId())
-        .orElseThrow(() -> new ReglaNegocioException("FIRMANTE_INACTIVO", "Esa persona ya no está activa en IQC Flow."));
-
     if (estricto) {
       if (tipo.requiereCertificados() && elegidos.isEmpty()) throw new ReglaNegocioException("CARTA_SIN_CERTIFICADOS", "Elige al menos un certificado del cliente.");
       if (tipo == TipoCarta.CONTINUIDAD && etapa == null) throw new ReglaNegocioException("CARTA_SIN_ETAPA", "Indica la etapa, por ejemplo «2da Vigilancia».");
@@ -313,7 +414,6 @@ public class ServicioCartas {
       if (tipo == TipoCarta.LIBRE && (texto(s.asunto()) == null || texto(s.cuerpo()) == null)) {
         throw new ReglaNegocioException("CARTA_INCOMPLETA", "Escribe el asunto y el texto de la carta.");
       }
-      if (firma == null) throw new ReglaNegocioException("CARTA_SIN_FIRMANTE", "Elige quién firma la carta.");
     }
 
     var marca = marcas.marca(org, cliente.codigoPais());
@@ -339,10 +439,9 @@ public class ServicioCartas {
     if (etapa != null) campos.put("etapa", etapa);
     if (alcance != null) campos.put("alcance", alcance);
     if (texto(s.asunto()) != null) campos.put("asunto", texto(s.asunto()));
-    if (firma != null) {
-      campos.put("firmanteNombre", nombreFirma(firma, firmante));
-      campos.put("firmanteCargo", firma.cargo());
-    }
+    // todas las cartas las firma la Gerencia General, con la misma firma de los certificados
+    campos.put("firmanteNombre", propiedades.firmante().nombre());
+    campos.put("firmanteCargo", propiedades.firmante().cargo());
     campos.values().removeIf(Objects::isNull);
 
     String asunto = switch (tipo) {
@@ -353,17 +452,25 @@ public class ServicioCartas {
     };
     List<Map<String, String>> filasNormas = normas.values().stream().map(m -> Map.of("codigo", m.get("codigo"), "nombre", m.get("nombre"))).toList();
     RellenadorDocx.Datos datos = new RellenadorDocx.Datos(Map.copyOf(campos), filasNormas, s.cuerpo(),
-        imagenes(org, cliente, firma == null ? null : firma.usuarioId()));
-    return new Armado(datos, asunto, fecha, firma == null ? null : firma.usuarioId());
+        imagenes(org, cliente));
+    return new Armado(datos, asunto, fecha, null);
   }
 
-  /**logo de la marca del país del cliente (si se subió uno) y firma de quien firma; sin dato queda la imagen de la plantilla*/
-  private Map<String, byte[]> imagenes(UUID org, ClienteReferencia cliente, UUID firmanteId) {
+  /**logo de la marca del país del cliente (si se subió uno; si no, el de la plantilla) y la firma de la Gerencia General*/
+  private Map<String, byte[]> imagenes(UUID org, ClienteReferencia cliente) {
     Map<String, byte[]> imagenes = new HashMap<>();
     var marca = marcas.marca(org, cliente.codigoPais());
     if (marca.logoDocumentoId() != null) imagenes.put("logo", documentos.leerContenido(org, marca.logoDocumentoId()));
-    if (firmanteId != null) repositorio.firma(org, firmanteId).ifPresent(f -> imagenes.put("firma", documentos.leerContenido(org, f.documentoId())));
+    imagenes.put("firma", FIRMA_GERENCIA);
     return imagenes;
+  }
+
+  private static byte[] leerFirmaGerencia() {
+    try (InputStream in = new ClassPathResource("certificados/imagenes/firma-gerencia.png").getInputStream()) {
+      return in.readAllBytes();
+    } catch (IOException e) {
+      throw new UncheckedIOException("Falta la firma de la Gerencia General (certificados/imagenes/firma-gerencia.png)", e);
+    }
   }
 
   private InputStream plantilla(TipoCarta tipo) {
@@ -381,13 +488,16 @@ public class ServicioCartas {
     filas.forEach(f -> { idsPersonas.add(f.creadoPor()); if (f.firmanteId() != null) idsPersonas.add(f.firmanteId()); });
     Map<UUID, UsuarioResumen> personas = usuarios.buscarPorIds(org, idsPersonas);
     Map<UUID, FilaFirma> firmas = repositorio.firmas(org).stream().collect(Collectors.toMap(FilaFirma::usuarioId, Function.identity()));
+    Map<UUID, FilaEnvio> ultimos = new HashMap<>();
+    repositorio.envios(org, filas.stream().map(FilaCarta::id).toList()).forEach(e -> ultimos.putIfAbsent(e.cartaId(), e));
     return filas.stream().map(f -> {
       ClienteReferencia c = cs.get(f.clienteId());
       UsuarioResumen firmante = f.firmanteId() == null ? null : personas.get(f.firmanteId());
-      String nombreFirmante = firmante == null ? null : firmas.containsKey(f.firmanteId()) ? nombreFirma(firmas.get(f.firmanteId()), firmante) : firmante.nombre();
+      String nombreFirmante = f.firmanteId() == null ? propiedades.firmante().nombre() : firmante == null ? null : firmas.containsKey(f.firmanteId()) ? nombreFirma(firmas.get(f.firmanteId()), firmante) : firmante.nombre();
       UsuarioResumen autor = personas.get(f.creadoPor());
       return new CartaResumen(f.id(), f.numero(), f.tipo(), f.tipo().nombre(), new Referencia(f.clienteId(), c == null ? null : c.razonSocial()),
-          f.asunto(), f.fecha(), nombreFirmante, autor == null ? null : autor.nombre(), f.creadoEn());
+          f.asunto(), f.fecha(), nombreFirmante, autor == null ? null : autor.nombre(), f.creadoEn(),
+          ultimos.containsKey(f.id()) ? ultimos.get(f.id()).enviadoEn() : null, ultimos.containsKey(f.id()) ? ultimos.get(f.id()).para() : null);
     }).toList();
   }
 

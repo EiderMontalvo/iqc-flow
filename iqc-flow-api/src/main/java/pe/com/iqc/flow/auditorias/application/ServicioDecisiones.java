@@ -69,6 +69,12 @@ public class ServicioDecisiones {
   private final Bitacora bitacora;
   private final Clock reloj;
 
+  /**los seguimientos que avanzan solos con el ciclo (ADR-052); por setter para no alargar el constructor*/
+  private CadenaSeguimientos cadena;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  void setCadena(CadenaSeguimientos cadena) { this.cadena = cadena; }
+
   public ServicioDecisiones(DecisionCertificacionRepository decisiones, CertificadoRepository certificados,
       ExpedienteRepository expedientesRepo, HistorialExpedienteRepository historial, ServicioExpedientes expedientes,
       ServicioCertificados servicioCertificados, ServicioImparcialidad imparcialidad, PresentadorExpedientes presentador,
@@ -144,6 +150,7 @@ public class ServicioDecisiones {
         ServicioExpedientes.limpio(s.recomendacionExperto()), checklist, s.fechaDecision(), s.fundamento().trim(),
         ServicioExpedientes.limpio(s.nuevoAlcance()), normas.stream().map(NormaExpediente::normaCodigo).toList(), actor.id()));
     List<Certificado> afectados = aplicar(e, decision, normas);
+    cadena.decisionRegistrada(e, tipo, s.fechaDecision());
     bitacora.registrar(EntradaBitacora.accion("DECISION_REGISTRADA").entidad(ENTIDAD, decision.getId())
         .estadoNuevo(instantanea(e, decision, afectados)));
     Set<UUID> involucrados = new HashSet<>(Set.of(actor.id()));

@@ -122,7 +122,7 @@ class PublicacionIT extends PruebaIntegracion {
     assertThat(fila).containsEntry("marca_nombre", "IQC Ecuador")
         .containsEntry("url_consulta", "https://consultas.iqc-latam.com/")
         .containsEntry("codigo", "PE-SAE-00620240211")
-        .containsEntry("norma_designacion", "ISO 9001:2015")
+        .containsEntry("norma_designacion", "ISO 14001:2015")
         .containsEntry("organismo_acreditador", "SAE - Servicio de Acreditación Ecuatoriano")
         .containsEntry("titular_razon_social", "Pesquera del Pacífico S.A.")
         .containsEntry("titular_numero_documento", "0991234567001")
@@ -231,7 +231,7 @@ class PublicacionIT extends PruebaIntegracion {
     String cuerpo = """
         {"clienteId": "%s", "esquema": "SAE", "alcance": "Procesamiento de pescado", "fechaOtorgamiento": "%s",
          "fechaEmision": "%s", "fechaExpiracion": "%s", "motivo": "Emitido antes del sistema",
-         "certificados": [{"norma": "ISO_9001", "edicion": "2015", "codigo": "%s"%s}]}"""
+         "certificados": [{"norma": "ISO_14001", "edicion": "2015", "codigo": "%s"%s}]}"""
         .formatted(cliente, HOY.minusYears(1), HOY.minusYears(1), HOY.plusYears(2), codigo,
             pdf == null ? "" : ", \"documentoPdfId\": \"" + pdf + "\"");
     return JsonPath.read(enviar(post("/api/v1/certificados/registro-directo"), master, cuerpo, 201), "$.certificados[0].id");
