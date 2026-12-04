@@ -1,4 +1,4 @@
-# Panel IQC Flow en hosting compartido (Apache). Los datos están en la API (api.iqcperu.com), con inicio de sesión
+# Panel IQC Core en hosting compartido (Apache). Los datos están en la API (api.iqcperu.com), con inicio de sesión
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"

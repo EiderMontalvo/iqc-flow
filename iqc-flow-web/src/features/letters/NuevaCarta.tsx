@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, type ClientSummary, type LetterCertificate, type LetterRequest, type LetterSigner, type LetterSummary, type LetterType, type LetterTypeInfo } from '../../lib/api';
+import { api, type ClientSummary, type LetterCertificate, type LetterRequest, type LetterSummary, type LetterType, type LetterTypeInfo } from '../../lib/api';
 import { day, errorText, isoDay } from '../../lib/format';
 import { useVistaPreviaEnVivo } from '../../lib/useVistaPreviaEnVivo';
 import { Drawer } from '../../components/Drawer';
@@ -23,17 +23,16 @@ const ETAPAS = ['1ra Vigilancia', '2da Vigilancia', 'Recertificación', 'Ampliac
  * de IQC mientras se escribe. Al emitirla recibe su número y el PDF queda guardado.
  */
 export function NuevaCarta({ alCerrar, alEmitir }: { alCerrar: () => void; alEmitir: (c: LetterSummary) => void }) {
-  const [tipos, setTipos] = useState<LetterTypeInfo[]>([]), [firmantes, setFirmantes] = useState<LetterSigner[] | null>(null);
+  const [tipos, setTipos] = useState<LetterTypeInfo[]>([]);
   const [tipo, setTipo] = useState<LetterType>('CONTINUIDAD'), [cliente, setCliente] = useState<ClientSummary | null>(null);
   const [certificados, setCertificados] = useState<LetterCertificate[] | null>(null), [elegidos, setElegidos] = useState<string[]>([]);
   const [tipoServicio, setTipoServicio] = useState('certificación'), [etapa, setEtapa] = useState(''), [alcance, setAlcance] = useState('');
   const [asunto, setAsunto] = useState(''), [cuerpo, setCuerpo] = useState('');
-  const [fecha, setFecha] = useState(isoDay(new Date())), [ciudad, setCiudad] = useState('Lima'), [firmante, setFirmante] = useState('');
+  const [fecha, setFecha] = useState(isoDay(new Date())), [ciudad, setCiudad] = useState('Lima');
   const [error, setError] = useState(''), [ocupado, setOcupado] = useState(false);
 
   useEffect(() => {
     api.letterTypes().then(setTipos).catch(e => setError(errorText(e)));
-    api.letterSigners().then(f => { setFirmantes(f); if (f.length === 1) setFirmante(f[0].usuarioId); }).catch(e => setError(errorText(e)));
   }, []);
   // Al cambiar de cliente se proponen sus certificados vigentes
   useEffect(() => {
@@ -51,9 +50,9 @@ export function NuevaCarta({ alCerrar, alEmitir }: { alCerrar: () => void; alEmi
   const info = tipos.find(t => t.codigo === tipo);
   const pedido: LetterRequest | null = useMemo(() => cliente ? {
     tipo, clienteId: cliente.id, certificadoIds: info?.requiereCertificados ? elegidos : [], fecha: fecha || null, ciudad: ciudad.trim() || null,
-    firmanteId: firmante || null, tipoServicio, etapa: etapa.trim() || null, alcance: alcance.trim() || null,
+    firmanteId: null, tipoServicio, etapa: etapa.trim() || null, alcance: alcance.trim() || null,
     asunto: asunto.trim() || null, cuerpo: cuerpo.trim() || null,
-  } : null, [tipo, cliente, info, elegidos, fecha, ciudad, firmante, tipoServicio, etapa, alcance, asunto, cuerpo]);
+  } : null, [tipo, cliente, info, elegidos, fecha, ciudad, tipoServicio, etapa, alcance, asunto, cuerpo]);
   const enVivo = useVistaPreviaEnVivo('/cartas/vista-previa', pedido, true, 900);
   const alcancePropuesto = certificados?.find(c => elegidos.includes(c.id) && c.alcance)?.alcance;
 
@@ -79,7 +78,7 @@ export function NuevaCarta({ alCerrar, alEmitir }: { alCerrar: () => void; alEmi
 
       {info?.requiereCertificados && cliente && <Seccion titulo="Certificados que menciona" ayuda="Marca los que trata la carta: sus normas y ediciones van en el texto.">
         {certificados === null ? <p className="field-help">Buscando sus certificados…</p>
-          : !certificados.length ? <p className="form-error">Este cliente no tiene certificados emitidos en IQC Flow.</p>
+          : !certificados.length ? <p className="form-error">Este cliente no tiene certificados emitidos en IQC Core.</p>
           : <fieldset className="lista-certificados"><legend className="sr-only">Certificados del cliente</legend>
             {certificados.map(c => <label key={c.id} className="check-row">
               <input type="checkbox" checked={elegidos.includes(c.id)} onChange={() => alternar(c.id)} />
@@ -115,11 +114,7 @@ export function NuevaCarta({ alCerrar, alEmitir }: { alCerrar: () => void; alEmi
           <Campo etiqueta="Ciudad">{a => <input {...a} value={ciudad} maxLength={80} onChange={e => setCiudad(e.target.value)} />}</Campo>
           <Campo etiqueta="Fecha">{a => <input {...a} type="date" value={fecha} onChange={e => setFecha(e.target.value)} required />}</Campo>
         </div>
-        <Campo etiqueta="Firma" ayuda={firmantes && !firmantes.length
-          ? 'Nadie ha subido su firma todavía. Súbela desde tu perfil: menú con tu nombre → «Mi perfil, firma y contraseña».' : undefined}>{a =>
-          <select {...a} value={firmante} onChange={e => setFirmante(e.target.value)} required>
-            <option value="">Elige quién firma</option>
-            {firmantes?.map(f => <option key={f.usuarioId} value={f.usuarioId}>{f.nombre} · {f.cargo}</option>)}</select>}</Campo>
+        <p className="field-help">Firma: Fiorella Anabel Tenorio Alfaro, Gerente General. Es la misma firma de los certificados.</p>
       </Seccion>
 
       {error && <p className="form-error" role="alert">{error}</p>}

@@ -40,7 +40,7 @@ export interface TaskSummary {
 }
 export interface TaskDetail extends TaskSummary {
   descripcion: string | null; resultado: string | null; notasResultado: string | null;
-  reprogramaciones: number; creadoEn: string; puedeGestionar: boolean;
+  reprogramaciones: number; creadoEn: string; puedeGestionar: boolean; origen?: 'MANUAL' | 'AUTOMATIZACION' | 'IA';
   historial: Array<{ evento: string; motivo: string | null; actor: { nombre: string }; ocurridoEn: string }>;
 }
 export interface TaskType { codigo: string; nombre: string; prioridadPorDefecto: TaskPriority }
@@ -94,7 +94,9 @@ export interface ConsultLink { certificadoId: string; codigo: string; token: str
 /** Una cuenta de correo del servidor y si tiene credenciales, sin su contraseña */
 export interface MailAccount { cuenta: string; configurado: boolean; remitente: string | null; servidor: string | null }
 /* Bandeja de correo */
-export type MailType = 'COTIZACION' | 'PAGO' | 'AUDITORIA' | 'CERTIFICADO' | 'RECLAMO' | 'PUBLICIDAD' | 'OTRO';
+export type MailType = 'COTIZACION' | 'PAGO' | 'AUDITORIA' | 'CERTIFICADO' | 'RECLAMO' | 'APELACION' | 'PUBLICIDAD' | 'REBOTE' | 'SOSPECHOSO' | 'OTRO';
+/** Correo no deseado: no entra en la bandeja ni en sus contadores; se ve aparte, en «No deseado» */
+export const NO_DESEADOS: readonly MailType[] = ['PUBLICIDAD', 'REBOTE', 'SOSPECHOSO'];
 export type MailState = 'NUEVO' | 'EN_CURSO' | 'ATENDIDO' | 'DESCARTADO';
 export interface MailSummary {
   id: string; cuenta: string; remitenteCorreo: string; remitenteNombre: string | null; asunto: string; fecha: string; extracto: string;
@@ -117,7 +119,7 @@ export interface MailSyncAccount { cuenta: string; sincronizable: boolean; ultim
 export interface MailSyncRun { enCurso: boolean; cuentas: Array<{ cuenta: string; nuevos: number; error: string | null }> }
 export interface MailQuery {
   cuenta?: string; tipo?: MailType; estado?: MailState; texto?: string; desde?: string; hasta?: string;
-  sinAtender?: boolean; incluirPublicidad?: boolean; pagina?: number; tamano?: number;
+  sinAtender?: boolean; incluirPublicidad?: boolean; soloNoDeseados?: boolean; pagina?: number; tamano?: number;
 }
 /** Asistente de correo (IA): siempre propone, nunca envía ni cambia nada por su cuenta */
 export interface MailAssistantStatus { disponible: boolean; motivo?: string | null }
@@ -125,7 +127,8 @@ export interface MailAiSummary { resumen: string; puntosClave: string[]; accionS
 export interface MailAiDraft { asunto: string; cuerpo: string }
 export interface MailAiAnswer { respuesta: string; correos: Array<{ id: string; asunto: string; remitenteCorreo: string; fecha: string }> }
 export interface DirectRegistration { expedienteId: string; expedienteCodigo: string; certificados: Certificate[]; vigilancias: number; tareas: number }
-export interface Scheme { codigo: string; nombre: string; organismoAcreditador: string; prefijoCertificado: string }
+/** normasPermitidas: las que emite el esquema (p. ej. SAE: ISO 14001:2015 y 37001:2016/2025); vacía = cualquiera del catálogo */
+export interface Scheme { codigo: string; nombre: string; organismoAcreditador: string; prefijoCertificado: string; normasPermitidas?: Array<{ norma: string; edicion: string }> }
 export interface Standard { codigo: string; nombreCorto: string; titulo: string; ediciones: Array<{ edicion: string; designacion: string; vigente: boolean }> }
 export interface Country { codigo: string; nombre: string; moneda: string; nombreImpuesto: string; tasaImpuesto: number }
 export interface Brand {
@@ -147,6 +150,8 @@ export interface PersonalCertificate {
   normaAnio: string | null; subtitulo: string | null; descripcion: string | null; duracionHoras: number | null; modalidad: string | null;
   fechaInicio: string | null; fechaFin: string | null; fechaEmision: string; entrenador: string | null; motivoAnulacion: string | null;
   documentoPdfId: string | null; urlDocumentoLegado: string | null; tienePdf: boolean; urlConsulta: string; actualizadoEn: string; version: number;
+  /** anulado por error de registro: no se muestra en la consulta pública y se puede eliminar */
+  anuladoPorError: boolean;
 }
 export interface DocumentType { codigo: string; etiqueta: string; ayuda: string; /** regla del número (expresión regular), la misma que aplica la API */ patron?: string }
 export type RegistrationMode = 'MANUAL' | 'AUTOMATIZADO' | 'PLANTILLA';
@@ -197,6 +202,15 @@ export interface MySignature { tieneFirma: boolean; nombreUsuario: string | null
 export interface LetterSummary {
   id: string; numero: string; tipo: LetterType; tipoNombre: string; cliente: { id: string; nombre: string | null }; asunto: string;
   fecha: string; firmante: string | null; creadoPor: string | null; creadoEn: string;
+  /** último envío por correo; nulos si nunca se envió */
+  enviadaEn: string | null; enviadaA: string | null;
+}
+export interface LetterSending { id: string; cuenta: string; para: string; asunto: string; enviadoPor: string | null; enviadoEn: string }
+/** Lo que el panel propone al enviar una carta por correo */
+export interface LetterSendingProposal {
+  cuentas: { cuenta: string; remitente: string }[]; cuentaSugerida: string | null;
+  contactos: { nombre: string; cargo: string | null; correo: string; principal: boolean }[];
+  asunto: string; texto: string; envios: LetterSending[];
 }
 /** Pedido de vista previa o de emisión de una carta; los campos que no usa el tipo se ignoran */
 export interface LetterRequest {
@@ -305,6 +319,10 @@ export const api = {
   users: (query: URLSearchParams) => request<Page<AppUser>>(`/usuarios?${query}`),
   roles: () => request<AppRole[]>('/roles'),
   createUser: (data: object) => request<AppUser>('/usuarios', { method: 'POST', body: JSON.stringify(data) }),
+  /** Si MASTER puede crear el buzón de correo de la empresa al dar de alta a alguien, y en qué dominio */
+  mailboxStatus: () => request<{ disponible: boolean; dominio: string }>('/usuarios/buzones/estado'),
+  /** Crea el buzón @dominio y el usuario con ese correo; la contraseña del buzón llega una sola vez */
+  createUserWithMailbox: (data: object) => request<{ usuario: AppUser; correo: string; contrasenaBuzon: string }>('/usuarios/con-buzon', { method: 'POST', body: JSON.stringify(data) }),
   updateUser: (id: string, data: object) => request<AppUser>(`/usuarios/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   certificates: (query: URLSearchParams) => request<Page<Certificate>>(`/certificados?${query}`),
   certificate: (id: string) => request<Certificate>(`/certificados/${id}`),
@@ -314,6 +332,10 @@ export const api = {
   generateCertificatePdf: (id: string) => request<{ certificadoId: string; documentoId: string; nombreArchivo: string; tamanoBytes: number }>(`/certificados/${id}/pdf-plantilla`, { method: 'POST' }),
   setCertificatePdf: (id: string, data: object) => request<Certificate>(`/certificados/${id}/pdf`, { method: 'PUT', body: JSON.stringify(data) }),
   pdfVersions: (id: string) => request<PdfVersion[]>(`/certificados/${id}/pdf/versiones`),
+  setCertificateState: (id: string, data: object) => request<Certificate>(`/certificados/${id}/estado`, { method: 'PUT', body: JSON.stringify(data) }),
+  /** Elimina el certificado: sale del panel y de la consulta pública (motivo obligatorio, queda en la bitácora) */
+  deleteCertificate: (id: string, data: { motivo: string; version: number }) =>
+    request<void>(`/certificados/${id}/eliminacion`, { method: 'POST', body: JSON.stringify(data) }),
   setCertificateBrand: (id: string, data: object) => request<Certificate>(`/certificados/${id}/marca`, { method: 'PUT', body: JSON.stringify(data) }),
   consultLink: (id: string) => request<ConsultLink>(`/certificados/${id}/consulta`),
   qrUrl: (id: string, logo = true, tamano = 600) => `${BASE}/certificados/${id}/qr?${new URLSearchParams({ tamano: String(tamano), logo: String(logo) })}`,
@@ -333,6 +355,10 @@ export const api = {
     if (!r.ok) throw new ApiError(r.status === 404 ? 'La carta ya no existe.' : `No se pudo abrir la carta (${r.status}).`, r.status);
     return r.blob();
   },
+  letterSendingProposal: (id: string) => request<LetterSendingProposal>(`/cartas/${id}/envio`),
+  sendLetter: (id: string, data: { cuenta: string; para: string; asunto: string; texto: string }) =>
+    request<LetterSending>(`/cartas/${id}/envios`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteLetter: (id: string) => request<void>(`/cartas/${id}`, { method: 'DELETE' }),
   mySignature: () => request<MySignature>('/cartas/mi-firma'),
   saveMySignature: (data: FormData) => request<MySignature>('/cartas/mi-firma', { method: 'PUT', body: data }),
   deleteMySignature: () => request<void>('/cartas/mi-firma', { method: 'DELETE' }),
@@ -367,6 +393,7 @@ export const api = {
   personByDocument: (pais: string, tipo: string, numero: string) => request<Person>(`/certificados-personales/personas?${new URLSearchParams({ pais, tipo, numero })}`),
   registerPersonal: (data: object) => request<PersonalCertificate>('/certificados-personales', { method: 'POST', body: JSON.stringify(data) }),
   correctPersonal: (id: string, data: object) => request<PersonalCertificate>(`/certificados-personales/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePersonal: (id: string, version: number) => request<void>(`/certificados-personales/${id}?version=${version}`, { method: 'DELETE' }),
   voidPersonal: (id: string, data: object) => request<PersonalCertificate>(`/certificados-personales/${id}/anulacion`, { method: 'POST', body: JSON.stringify(data) }),
   generatePersonalPdf: (id: string) => request<PersonalCertificate>(`/certificados-personales/${id}/pdf-plantilla`, { method: 'POST' }),
   setPersonalPdf: (id: string, data: object) => request<PersonalCertificate>(`/certificados-personales/${id}/pdf`, { method: 'PUT', body: JSON.stringify(data) }),

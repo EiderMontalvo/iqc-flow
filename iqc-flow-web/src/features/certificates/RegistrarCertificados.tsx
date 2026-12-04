@@ -109,7 +109,16 @@ export function RegistrarCertificados({ schemes, standards, tools, onClose, onDo
     }
   }
   const update = (key: number, change: Partial<Line>) => setLines(all => all.map(line => line.key === key ? { ...line, ...change } : line));
-  const editions = (norma: string) => standards.find(s => s.codigo === norma)?.ediciones || [];
+  // Cada esquema emite solo sus normas y ediciones (la API también lo exige); sin lista, cualquiera del catálogo
+  const permitidas = schemes.find(x => x.codigo === scheme)?.normasPermitidas ?? [];
+  const permitida = (norma: string, edicion?: string) => !permitidas.length || permitidas.some(p => p.norma === norma && (edicion === undefined || p.edicion === edicion));
+  const normasDelEsquema = standards.filter(s => permitida(s.codigo));
+  const editions = (norma: string) => (standards.find(s => s.codigo === norma)?.ediciones || []).filter(ed => permitida(norma, ed.edicion));
+  // Al cambiar de esquema, una norma o edición que el nuevo no emite se limpia
+  useEffect(() => {
+    setLines(all => all.map(l => !l.norma || permitida(l.norma, l.edicion || undefined) ? l
+      : permitida(l.norma) ? { ...l, edicion: editions(l.norma)[0]?.edicion || '' } : { ...l, norma: '', edicion: '' }));
+  }, [scheme]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Errores del formulario: se muestran desde el primer intento de enviar y se corrigen en vivo */
   function validar(): Record<string, string> {
     const e: Record<string, string> = {};
@@ -220,7 +229,7 @@ export function RegistrarCertificados({ schemes, standards, tools, onClose, onDo
         </div>}
         <div className="cert-lines">{lines.map((line, index) => <div className="cert-line" key={line.key}>
           <label>Norma<Obligatorio /><select required aria-invalid={!!errorLinea(line.key, 'norma')} value={line.norma} onChange={e => { const ed = editions(e.target.value); update(line.key, { norma: e.target.value, edicion: (ed.find(x => x.vigente) || ed[0])?.edicion || '' }); }}>
-            <option value="">Elige…</option>{standards.map(s => <option key={s.codigo} value={s.codigo}>{s.nombreCorto}</option>)}</select><ErrorCampo mensaje={errorLinea(line.key, 'norma')} /></label>
+            <option value="">Elige…</option>{normasDelEsquema.map(s => <option key={s.codigo} value={s.codigo}>{s.nombreCorto}</option>)}</select><ErrorCampo mensaje={errorLinea(line.key, 'norma')} /></label>
           <label>Edición<Obligatorio /><select required aria-invalid={!!errorLinea(line.key, 'edicion')} value={line.edicion} onChange={e => update(line.key, { edicion: e.target.value })}>
             <option value="">—</option>{editions(line.norma).map(ed => <option key={ed.edicion} value={ed.edicion}>{ed.edicion}{ed.vigente ? '' : ' (anterior)'}</option>)}</select><ErrorCampo mensaje={errorLinea(line.key, 'edicion')} /></label>
           <label>Código<Obligatorio /><input required aria-invalid={!!errorLinea(line.key, 'codigo')} maxLength={60} value={line.codigo} onChange={e => update(line.key, { codigo: limpiarCodigo(e.target.value) })} placeholder="PE-INA-01520240132" spellCheck={false} autoComplete="off" className="mono" />

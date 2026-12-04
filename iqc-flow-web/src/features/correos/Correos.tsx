@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PenLine, RefreshCw, X } from 'lucide-react';
+import { CalendarRange, PenLine, RefreshCw, X } from 'lucide-react';
 import {
-  api, ApiError, type ClientDetail, type MailAccount, type MailCounters, type MailQuery, type MailSyncAccount, type MailType, type Page, type TaskType,
+  api, ApiError, NO_DESEADOS, type ClientDetail, type MailAccount, type MailCounters, type MailQuery, type MailSyncAccount, type MailType, type Page, type TaskType,
 } from '../../lib/api';
 import { day, errorText, relativa } from '../../lib/format';
 import { Icono } from '../../lib/iconos';
@@ -10,7 +10,6 @@ import { Pagination } from '../../components/Pagination';
 import { SearchField } from '../../components/SearchField';
 import { Boton, BotonIcono } from '../../components/ui/Boton';
 import { Campo } from '../../components/ui/Campo';
-import { Desplegable } from '../../components/ui/Desplegable';
 import { Segmentado } from '../../components/ui/Segmentado';
 import { NuevaCotizacion } from '../quotes/NuevaCotizacion';
 import { NewTask } from '../tasks/Tasks';
@@ -22,14 +21,19 @@ import { LecturaCorreo } from './LecturaCorreo';
 import { ListaCorreos } from './ListaCorreos';
 import { PreguntarBandeja } from './PreguntarBandeja';
 
-type Vista = 'PENDIENTES' | 'ATENDIDOS' | 'DESCARTADOS' | 'TODOS' | 'PUBLICIDAD';
-const VISTAS: Array<{ valor: Exclude<Vista, 'PUBLICIDAD'>; etiqueta: string }> = [
+type Vista = 'PENDIENTES' | 'ATENDIDOS' | 'DESCARTADOS' | 'TODOS' | 'NO_DESEADO';
+const VISTAS: Array<{ valor: Exclude<Vista, 'NO_DESEADO'>; etiqueta: string }> = [
   { valor: 'PENDIENTES', etiqueta: 'Pendientes' }, { valor: 'ATENDIDOS', etiqueta: 'Atendidos' }, { valor: 'DESCARTADOS', etiqueta: 'Descartados' }, { valor: 'TODOS', etiqueta: 'Todos' },
 ];
 const VACIO: Record<Vista, string> = {
   PENDIENTES: 'No hay correos pendientes. Pulsa «Revisar ahora» para buscar nuevos.', ATENDIDOS: 'Aún no hay correos atendidos.', DESCARTADOS: 'No hay correos descartados.',
-  TODOS: 'No hay correos con esos filtros.', PUBLICIDAD: 'No hay publicidad pendiente.',
+  TODOS: 'No hay correos con esos filtros.', NO_DESEADO: 'No hay correo no deseado pendiente.',
 };
+/** «del 1 al 15 dic.», «desde el 1 dic.», «hasta el 15 dic.» para el botón de fechas cuando hay un rango puesto */
+function rangoFechas(desde: string, hasta: string) {
+  const f = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+  return desde && hasta ? `${f(desde)} – ${f(hasta)}` : desde ? `Desde el ${f(desde)}` : `Hasta el ${f(hasta)}`;
+}
 type Aviso = { tipo: 'ok' | 'error'; texto: string };
 /** Ancho del panel por debajo del cual la lista y la lectura pasan a una sola columna (el mismo valor que en correos.css) */
 const UNA_COLUMNA = 880;
@@ -45,7 +49,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   const consulta: MailQuery = useMemo(() => ({
     pagina, tamano: 25, ...(cuenta && { cuenta }), ...(buscado && { texto: buscado }), ...(desde && { desde }), ...(hasta && { hasta }),
     ...(vista === 'PENDIENTES' && { sinAtender: true }), ...(vista === 'ATENDIDOS' && { estado: 'ATENDIDO' as const }), ...(vista === 'DESCARTADOS' && { estado: 'DESCARTADO' as const }),
-    ...(vista === 'PUBLICIDAD' ? { tipo: 'PUBLICIDAD' as const, sinAtender: true } : tipo ? { tipo } : {}),
+    ...(vista === 'NO_DESEADO' ? { soloNoDeseados: true, sinAtender: true, ...(tipo && NO_DESEADOS.includes(tipo) && { tipo }) } : tipo ? { tipo } : {}),
   }), [pagina, cuenta, buscado, desde, hasta, vista, tipo]);
   const claveConsulta = JSON.stringify(consulta);
   const lista = useListaCorreos(consulta);
@@ -57,6 +61,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   const [aviso, setAviso] = useState<Aviso | null>(null), [anuncio, setAnuncio] = useState('');
   const [confirmando, setConfirmando] = useState(false), cancelarDescarte = useRef<HTMLButtonElement>(null);
   const [redactando, setRedactando] = useState(false), [preguntando, setPreguntando] = useState(false);
+  const [verFechas, setVerFechas] = useState(false);
   const [cotizar, setCotizar] = useState<{ archivo?: File; texto?: string } | null>(null);
   const [tarea, setTarea] = useState<{ tipos: TaskType[]; inicial: { titulo: string; descripcion: string; cliente: ClientDetail | null } } | null>(null);
   const [errorTarea, setErrorTarea] = useState('');
@@ -89,7 +94,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   // Un aviso de éxito se retira solo; uno de error se queda hasta que se cierre
   useEffect(() => { if (aviso?.tipo !== 'ok') return; const t = window.setTimeout(() => setAviso(null), 8000); return () => window.clearTimeout(t); }, [aviso]);
   // La confirmación de descartar publicidad no sobrevive a salir de esa vista; al abrirla, el foco va a «Cancelar»
-  useEffect(() => { if (vista !== 'PUBLICIDAD') setConfirmando(false); }, [vista]);
+  useEffect(() => { if (vista !== 'NO_DESEADO') setConfirmando(false); }, [vista]);
   useEffect(() => { if (confirmando) cancelarDescarte.current?.focus(); }, [confirmando]);
 
   const cuentasSync = sync.filter(c => c.sincronizable);
@@ -140,7 +145,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
 
   async function descartarPublicidad() {
     setConfirmando(false); setOcupado(true);
-    try { const r = await api.discardMailAds(); avisar({ tipo: 'ok', texto: `Se descartaron ${r.descartados} correo${r.descartados === 1 ? '' : 's'} de publicidad. Se pueden recuperar en Descartados.` }); refrescar(); }
+    try { const r = await api.discardMailAds(); avisar({ tipo: 'ok', texto: `Se descartaron ${r.descartados} correo${r.descartados === 1 ? '' : 's'} no deseado${r.descartados === 1 ? '' : 's'}. Se pueden recuperar en Descartados.` }); refrescar(); }
     catch (e) { avisar({ tipo: 'error', texto: errorText(e) }); } finally { setOcupado(false); }
   }
 
@@ -174,9 +179,10 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   return <div className={`screen-body correos ${abierto ? 'leyendo' : ''}`}>
     <div className="page-heading"><div><h1>Correos</h1>
       <p><strong className="tabular">{contadores?.nuevos ?? '—'}</strong> sin tratar · <strong className="tabular">{contadores?.enCurso ?? '—'}</strong> en curso · {ultima
-        ? <>revisado <time dateTime={ultima} title={new Date(ultima).toLocaleString('es-PE')}>{relativa(ultima)}</time></> : 'sin revisar aún'}</p></div>
+        ? <>buzones revisados <time dateTime={ultima} title={new Date(ultima).toLocaleString('es-PE')}>{relativa(ultima)}</time></> : 'buzones sin revisar aún'}
+        {puedeResponder && <BotonIcono etiqueta={sincronizando ? 'Revisando los buzones…' : 'Revisar los buzones ahora'} icono={RefreshCw} tamano={15}
+          className={`correos-revisar ${sincronizando ? 'girando' : ''}`} disabled={sincronizando} onClick={revisar} />}</p></div>
       <div className="heading-actions">
-        {puedeResponder && <Boton variante="secundario" icono={RefreshCw} cargando={sincronizando} onClick={revisar}>Revisar ahora</Boton>}
         {puedeResponder && <Boton variante="secundario" icono={Icono.ia} onClick={() => setPreguntando(true)} disabled={!ia?.disponible} aria-describedby={motivoIa}>Preguntar con IA</Boton>}
         {puedeResponder && <Boton variante="primario" icono={PenLine} onClick={() => setRedactando(true)}>Redactar correo</Boton>}
       </div></div>
@@ -189,38 +195,42 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
     <p className="sr-only" role="status" aria-live="polite">{anuncio}</p>
 
     <section ref={panel} className={`list-panel correos-panel ${abierto ? 'con-lectura' : ''}`}>
+      {/* Una sola fila: qué mostrar (las vistas) a la izquierda; buzón, tipo, fechas y búsqueda a la derecha */}
       <div className="list-toolbar correos-filtros">
-        {cuentasSync.length > 1 && <label className="correos-tipo-filtro"><span className="sr-only">Buzón</span>
-          <select value={cuenta} onChange={e => { setCuenta(e.target.value); setPagina(0); }}>
-            <option value="">Todos los buzones</option>{cuentasSync.map(c => <option key={c.cuenta} value={c.cuenta}>{nombreCuenta(c.cuenta)}</option>)}</select></label>}
-        <Segmentado etiqueta="Qué mostrar" ocultarEtiqueta valor={vista} onChange={v => { setVista(v); setPagina(0); }} opciones={[...VISTAS, { valor: 'PUBLICIDAD', etiqueta: `Publicidad${publicidad}` }]} />
-        <label className="correos-tipo-filtro"><span className="sr-only">Tipo de correo</span>
-          <select value={vista === 'PUBLICIDAD' ? 'PUBLICIDAD' : tipo} disabled={vista === 'PUBLICIDAD'} onChange={e => { setTipo(e.target.value as MailType | ''); setPagina(0); }}>
-            {vista === 'PUBLICIDAD' ? <option value="PUBLICIDAD">Publicidad</option> : <option value="">Todos los tipos</option>}
-            {(Object.keys(TIPOS) as MailType[]).filter(t => t !== 'PUBLICIDAD').map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select></label>
-        <SearchField value={texto} onChange={setTexto} placeholder="Buscar correos" label="Buscar correos por asunto, remitente o texto" />
-      </div>
-      <div className="correos-mas"><Desplegable titulo="Filtrar por fechas">
-        <div className="form-grid">
-          <Campo etiqueta="Desde">{a => <input {...a} type="date" value={desde} max={hasta || undefined} onChange={e => { setDesde(e.target.value); setPagina(0); }} />}</Campo>
-          <Campo etiqueta="Hasta">{a => <input {...a} type="date" value={hasta} min={desde || undefined} onChange={e => { setHasta(e.target.value); setPagina(0); }} />}</Campo>
+        <Segmentado etiqueta="Qué mostrar" ocultarEtiqueta valor={vista} onChange={v => { setVista(v); setTipo(''); setPagina(0); }} opciones={[...VISTAS, { valor: 'NO_DESEADO', etiqueta: `No deseado${publicidad}` }]} />
+        <div className="correos-filtros-derecha">
+          {cuentasSync.length > 1 && <label className="correos-filtro"><span>Buzón</span>
+            <select value={cuenta} onChange={e => { setCuenta(e.target.value); setPagina(0); }}>
+              <option value="">Todos</option>{cuentasSync.map(c => <option key={c.cuenta} value={c.cuenta}>{nombreCuenta(c.cuenta)}</option>)}</select></label>}
+          <label className="correos-filtro"><span>Tipo</span>
+            <select value={tipo} onChange={e => { setTipo(e.target.value as MailType | ''); setPagina(0); }}>
+              <option value="">Todos</option>
+              {(Object.keys(TIPOS) as MailType[]).filter(t => NO_DESEADOS.includes(t) === (vista === 'NO_DESEADO')).map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select></label>
+          <Boton variante="secundario" pequeno icono={CalendarRange} className={`correos-fechas-boton ${desde || hasta ? 'activo' : ''}`} aria-expanded={verFechas}
+            aria-controls="correos-fechas" onClick={() => setVerFechas(v => !v)}>{desde || hasta ? rangoFechas(desde, hasta) : 'Fechas'}</Boton>
+          <SearchField value={texto} onChange={setTexto} placeholder="Buscar" label="Buscar correos por asunto, remitente o texto" />
         </div>
-      </Desplegable></div>
-      {vista === 'PUBLICIDAD' && <div className="correos-publicidad">
-        <p>Publicidad y correo masivo. No cuenta en «sin tratar» y no se descarta sola: si ves un correo real aquí, cámbiale el tipo.</p>
+      </div>
+      {verFechas && <div id="correos-fechas" className="correos-fechas">
+        <Campo etiqueta="Desde">{a => <input {...a} type="date" value={desde} max={hasta || undefined} onChange={e => { setDesde(e.target.value); setPagina(0); }} />}</Campo>
+        <Campo etiqueta="Hasta">{a => <input {...a} type="date" value={hasta} min={desde || undefined} onChange={e => { setHasta(e.target.value); setPagina(0); }} />}</Campo>
+        {(desde || hasta) && <Boton variante="texto" pequeno onClick={() => { setDesde(''); setHasta(''); setPagina(0); }}>Quitar fechas</Boton>}
+      </div>}
+      {vista === 'NO_DESEADO' && <div className="correos-publicidad">
+        <p>Publicidad, avisos de correo no entregado y sospechosos de phishing (no abras sus enlaces ni respondas con datos). No cuentan en «sin tratar» y no se descartan solos: si ves un correo real aquí, cámbiale el tipo.</p>
         {puedeResponder && (confirmando
           ? <div className="correos-confirmar" role="alert" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setConfirmando(false); } }}>
-            <span>¿Descartar la publicidad sin tratar de todos los buzones{contadores ? ` (hasta ${contadores.publicidad})` : ''}? Se pueden recuperar en Descartados.</span>
+            <span>¿Descartar el correo no deseado sin tratar de todos los buzones{contadores ? ` (hasta ${contadores.publicidad})` : ''}? Se pueden recuperar en Descartados.</span>
             <Boton variante="peligro" pequeno onClick={descartarPublicidad}>Sí, descartarla</Boton>
             <Boton variante="secundario" pequeno ref={cancelarDescarte} onClick={() => setConfirmando(false)}>Cancelar</Boton></div>
-          : <Boton variante="secundario" pequeno disabled={!contadores?.publicidad || ocupado} onClick={() => setConfirmando(true)}>Descartar toda la publicidad nueva</Boton>)}
+          : <Boton variante="secundario" pequeno disabled={!contadores?.publicidad || ocupado} onClick={() => setConfirmando(true)}>Descartar todo lo no deseado nuevo</Boton>)}
       </div>}
 
       <div className={`correos-cuerpo ${abierto ? 'con-lectura' : ''}`}>
         <div className="correos-lista">
           <ListaCorreos datos={lista.datos} cargando={lista.cargando} error={lista.error} seleccionId={abiertoId} hayBorrador={id => borradores.hay(id)} alAbrir={abrir}
             alReintentar={lista.recargar} mostrarCuenta={cuentasSync.length > 1 && !cuenta} textoVacio={filtrado ? 'Ningún correo coincide con los filtros.' : VACIO[vista]} />
-          <Pagination page={pagina} totalPages={lista.datos?.totalPaginas || 1} total={lista.datos?.totalElementos ?? null} noun="correos" onPage={setPagina} />
+          <Pagination page={pagina} totalPages={lista.datos?.totalPaginas || 1} total={lista.datos?.totalElementos ?? null} noun={lista.datos?.totalElementos === 1 ? 'correo' : 'correos'} onPage={setPagina} />
         </div>
         <div className="correos-lectura" ref={panelLectura}>
           {!abiertoId ? <p className="empty-state">Elige un correo de la lista para leerlo.</p>

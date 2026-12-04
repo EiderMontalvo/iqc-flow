@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Ban, BadgeCheck, Check, ChevronRight, Copy, ExternalLink, FileText, FilterX, Globe2, Pencil, Plus, Upload } from 'lucide-react';
+import { Ban, BadgeCheck, Check, ChevronRight, Copy, ExternalLink, FileText, FilterX, Globe2, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { Icono } from '../../lib/iconos';
 import { Seccion } from '../../components/ui/Seccion';
 import { useVistaPreviaEnVivo } from '../../lib/useVistaPreviaEnVivo';
@@ -42,7 +42,9 @@ const payload = (d: Datos) => ({
 /** Errores de los datos del curso: curso y emisión obligatorios; año de 4 dígitos, horas positivas y fin no antes del inicio */
 function erroresCurso(d: Datos, completo = false): Record<string, string> {
   const e: Record<string, string> = {};
-  if (vacio(d.curso)) e.curso = 'Escribe el nombre del curso.';
+  if (vacio(d.curso)) e.curso = 'Escribe el sistema de gestión del curso.';
+  // El número de la norma va en «Norma»; aquí va el nombre del sistema, como en el certificado original
+  else if (/^\s*(ISO|NTP)[\s/-]*(IEC)?[\s-]*\d/i.test(d.curso)) e.curso = 'Aquí va el sistema de gestión (p. ej. «Sistema de Gestión de la Calidad»), no el número de la norma: ese va en «Norma».';
   // Desde plantilla el PDF se dibuja con estos datos: si faltan, el certificado sale con huecos (la API tampoco lo genera)
   if (completo) {
     if (vacio(d.normaReferencia)) e.normaReferencia = 'Elige la norma: sale en el certificado.';
@@ -73,7 +75,7 @@ function CourseFields({ value, onChange, normas, completo, errores = {} }: { val
   const opciones = [...new Set([...normas, ...(value.normaReferencia && !otra ? [value.normaReferencia] : [])])];
   // Cada fila se llena de lado a lado: curso, norma con su año, duración, fechas, entrenador y descripción
   return <div className="campos">
-    <label>Curso<Obligatorio /><input required aria-invalid={!!errores.curso} maxLength={255} value={value.curso} onChange={set('curso')} placeholder="Ej.: Auditor interno ISO 37001" /><ErrorCampo mensaje={errores.curso} /></label>
+    <label>Curso (sistema de gestión)<Obligatorio /><input required aria-invalid={!!errores.curso} maxLength={255} value={value.curso} onChange={set('curso')} placeholder="Ej.: Sistema de Gestión de la Calidad" /><ErrorCampo mensaje={errores.curso} /></label>
     <div className="form-grid largo-corto">
       <div className="campos">
         <label>Norma de referencia{ob}<select aria-invalid={!!errores.normaReferencia} value={otra ? OTRA_NORMA : value.normaReferencia} onChange={e => {
@@ -86,7 +88,7 @@ function CourseFields({ value, onChange, normas, completo, errores = {} }: { val
       </div>
       <label>Año de la norma{ob}<input inputMode="numeric" aria-invalid={!!errores.normaAnio} maxLength={4} value={value.normaAnio} onChange={e => onChange({ ...value, normaAnio: limpiarAnio(e.target.value) })} placeholder="2016" /><ErrorCampo mensaje={errores.normaAnio} /></label>
     </div>
-    <label>Subtítulo<input maxLength={255} value={value.subtitulo} onChange={set('subtitulo')} /></label>
+    <label>Línea de relación (opcional)<input maxLength={255} value={value.subtitulo} onChange={set('subtitulo')} placeholder="Ej.: En relación con la NTP-ISO/IEC 27701:2026" /></label>
     <div className="form-grid corto-largo">
       <label>Horas{ob}<input type="number" min="0.5" step="0.5" aria-invalid={!!errores.duracionHoras} value={value.duracionHoras} onChange={set('duracionHoras')} /><ErrorCampo mensaje={errores.duracionHoras} /></label>
       <label>Modalidad{ob}<select aria-invalid={!!errores.modalidad} value={value.modalidad} onChange={set('modalidad')}>
@@ -99,7 +101,9 @@ function CourseFields({ value, onChange, normas, completo, errores = {} }: { val
       <label>Emisión<Obligatorio /><input type="date" required aria-invalid={!!errores.fechaEmision} value={value.fechaEmision} onChange={set('fechaEmision')} /><ErrorCampo mensaje={errores.fechaEmision} /></label>
     </div>
     <label>Entrenador{ob}<input aria-invalid={!!errores.entrenador} maxLength={255} value={value.entrenador} onChange={set('entrenador')} /><ErrorCampo mensaje={errores.entrenador} /></label>
-    <label>Descripción<textarea rows={3} maxLength={4000} value={value.descripcion} onChange={set('descripcion')} /></label>
+    <label>Descripción<textarea rows={3} maxLength={4000} value={value.descripcion} onChange={set('descripcion')}
+      placeholder={'Curso de interpretación y auditor líder\nEste curso proporciona capacitación sobre la interpretación y aplicación\nde los requisitos de la norma ISO 9001:2015 (QMS).'} />
+      <span className="field-help">Primera línea: el tipo de curso. Las siguientes: el texto de abajo, una línea por renglón.</span></label>
   </div>;
 }
 
@@ -148,7 +152,7 @@ function RegisterPersonal({ types, brands, tools, normas, onClose, onDone }: { t
     }).catch(() => {}), 400);
     return () => { vigente = false; window.clearTimeout(t); };
   }, [codigo]);
-  /** Primero en IQC Flow (persona ya registrada); si no está y es un DNI de Perú, se completa el nombre con SUNAT */
+  /** Primero en IQC Core (persona ya registrada); si no está y es un DNI de Perú, se completa el nombre con SUNAT */
   async function lookup() {
     if (!numero.trim() || !tipo) return;
     try { const p = await api.personByDocument(pais, tipo, numero.trim()); setNombres(p.nombres); setCorreo(p.correo || ''); setTelefono(p.telefono || ''); setKnown(true); return; }
@@ -223,7 +227,7 @@ function RegisterPersonal({ types, brands, tools, normas, onClose, onDone }: { t
 
 /** inicial: la fila de la lista; la ficha se muestra con ella al instante y se actualiza con la respuesta de la API */
 function PersonalDetail({ id, inicial, brands, normas, canManage, canGeneratePdf, onClose, onChanged }: { id: string; inicial?: PersonalCertificate; brands: Brand[]; normas: string[]; canManage: boolean; canGeneratePdf: boolean; onClose: () => void; onChanged: () => void }) {
-  const [cert, setCert] = useState<PersonalCertificate | null>(inicial ?? null), [mode, setMode] = useState<'view' | 'edit' | 'void'>('view');
+  const [cert, setCert] = useState<PersonalCertificate | null>(inicial ?? null), [mode, setMode] = useState<'view' | 'edit' | 'void' | 'delete'>('view'), [porError, setPorError] = useState<boolean | null>(null);
   const [datos, setDatos] = useState<Datos>(() => inicial ? datosDe(inicial) : datosVacios()), [reason, setReason] = useState(''), [file, setFile] = useState<File | null>(null);
   const elegirReemplazo = useRef<HTMLInputElement>(null);
   const [corrigiendo, setCorrigiendo] = useState(false);
@@ -247,7 +251,8 @@ function PersonalDetail({ id, inicial, brands, normas, canManage, canGeneratePdf
     {!cert ? <div className="skeleton-rows" aria-hidden="true"><span /><span /></div> : <div className="detail-body ficha">
       <section className="ficha-titular" aria-label="Persona">
         <div className="ficha-estado"><PersonalTag estado={cert.estado} /><span>{cert.persona ? brandName(cert.persona.codigoPais) : ''}</span>
-          {cert.motivoAnulacion && <span>Motivo: {cert.motivoAnulacion}</span>}</div>
+          {cert.motivoAnulacion && <span>Motivo: {cert.motivoAnulacion}</span>}
+          {cert.estado === 'ANULADO' && <span>{cert.anuladoPorError ? 'Error de registro: no se muestra en la consulta pública' : 'La consulta pública lo muestra como anulado'}</span>}</div>
         {cert.persona && <><h3 className="titular">{cert.persona.nombres}</h3>
           <p>{[`${cert.persona.tipoDocumento} ${cert.persona.numeroDocumento}`, cert.persona.correo, cert.persona.telefono].filter(Boolean).join(' · ')}</p></>}
       </section>
@@ -286,13 +291,32 @@ function PersonalDetail({ id, inicial, brands, normas, canManage, canGeneratePdf
             </>}
           </div>
         </section>}
-        {mode === 'void' && <form className="task-action-form" onSubmit={e => { e.preventDefault(); run(() => api.voidPersonal(cert.id, { motivo: reason.trim(), version: cert.version }), 'Certificado anulado. Deja de mostrarse en la consulta pública.'); }}>
+        {mode === 'void' && <form className="task-action-form" onSubmit={e => { e.preventDefault(); if (porError === null) return;
+          run(() => api.voidPersonal(cert.id, { motivo: reason.trim(), version: cert.version, porError }),
+            porError ? 'Certificado anulado por error de registro: ya no se muestra en la consulta pública. Puedes eliminarlo.' : 'Certificado anulado: la consulta pública lo muestra como anulado.'); }}>
           <h3>Anular certificado</h3>
+          {/* Dos casos distintos (ADR-054): un error de registro nunca debió existir; uno entregado debe seguir constando como anulado */}
+          <fieldset className="anulacion-tipo"><legend>¿Por qué se anula?</legend>
+            <label><input type="radio" name="tipo-anulacion" required checked={porError === true} onChange={() => setPorError(true)} />
+              <span><strong>Error de registro</strong> — se llenó mal o se emitió por equivocación y no se entregó. Se quita de la consulta pública y se podrá eliminar.</span></label>
+            <label><input type="radio" name="tipo-anulacion" checked={porError === false} onChange={() => setPorError(false)} />
+              <span><strong>Anulación de un certificado entregado</strong> — la persona ya lo tiene. La consulta pública lo seguirá mostrando como anulado para que nadie lo use.</span></label>
+          </fieldset>
           <label>Motivo<input required maxLength={500} value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej.: emitido por error" /></label>
           <div className="form-actions"><Boton type="button" variante="secundario" onClick={() => setMode('view')}>Volver</Boton><Boton type="submit" variante="peligro" disabled={busy}>Confirmar anulación</Boton></div>
         </form>}
+        {canManage && cert.estado === 'ANULADO' && cert.anuladoPorError && mode === 'view' && <div className="form-actions">
+          <Boton variante="peligro" onClick={() => setMode('delete')}><Trash2 size={16} aria-hidden /> Eliminar certificado</Boton>
+        </div>}
+        {mode === 'delete' && <div className="task-action-form" role="alert">
+          <h3>¿Eliminar {cert.codigo}?</h3>
+          <p>Se borra del panel y de la consulta pública. Queda registrado en la bitácora quién lo eliminó. No se puede deshacer.</p>
+          <div className="form-actions"><Boton type="button" variante="secundario" onClick={() => setMode('view')}>Volver</Boton>
+            <Boton variante="peligro" disabled={busy} onClick={async () => { setBusy(true); setError('');
+              try { await api.deletePersonal(cert.id, cert.version); onChanged(); onClose(); } catch (e) { setError(errorText(e)); setBusy(false); } }}>Sí, eliminar</Boton></div>
+        </div>}
         {canManage && cert.estado === 'EMITIDO' && mode === 'view' && <div className="form-actions">
-          <Boton variante="secundario" onClick={() => { setReason(''); setMode('void'); }}><Ban size={16} aria-hidden /> Anular</Boton>
+          <Boton variante="secundario" onClick={() => { setReason(''); setPorError(null); setMode('void'); }}><Ban size={16} aria-hidden /> Anular</Boton>
           <Boton variante="primario" onClick={() => { setReason(''); setMode('edit'); }}><Pencil size={16} aria-hidden /> Corregir datos</Boton>
         </div>}
       </>}
@@ -303,6 +327,8 @@ function PersonalDetail({ id, inicial, brands, normas, canManage, canGeneratePdf
 export function PersonalCertificates({ canManage, initialCountry = '' }: { canManage: boolean; initialCountry?: string }) {
   const [text, setText] = useState(''), [debounced, setDebounced] = useState(''), [country, setCountry] = useState(initialCountry);
   const [state, setState] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0);
+  // Orden del listado: por defecto lo último que se registró arriba
+  const [orden, setOrden] = useState<'RECIENTES' | 'EMISION'>('RECIENTES');
   const [data, setData] = useState<Page<PersonalCertificate> | null>(null), [error, setError] = useState('');
   const [brands, setBrands] = useState<Brand[]>([]), [types, setTypes] = useState<Record<string, DocumentType[]>>({});
   const [open, setOpen] = useState<string | null>(null), [registering, setRegistering] = useState(false);
@@ -312,7 +338,7 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
   useEffect(() => { api.brands().then(setBrands).catch(() => {}); api.documentTypes().then(setTypes).catch(() => {}); api.tools().then(setTools).catch(() => {});
     api.standards().then(l => setNormas(l.map(n => n.nombreCorto))).catch(() => {}); }, []);
   useEffect(() => { const t = window.setTimeout(() => setDebounced(text.trim()), 300); return () => window.clearTimeout(t); }, [text]);
-  const query = useMemo(() => { const q = new URLSearchParams(); if (debounced) q.set('texto', debounced); if (country) q.set('pais', country); if (state) q.set('estado', state); return q; }, [debounced, country, state]);
+  const query = useMemo(() => { const q = new URLSearchParams(); if (debounced) q.set('texto', debounced); if (country) q.set('pais', country); if (state) q.set('estado', state); if (orden !== 'RECIENTES') q.set('orden', orden); return q; }, [debounced, country, state, orden]);
   useEffect(() => {
     let active = true;
     const q = new URLSearchParams(query); q.set('pagina', String(page)); q.set('tamano', '25');
@@ -330,7 +356,7 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
         detalle="Registrados de todas las marcas" activa={!state} alPulsar={() => reset(() => setState(''))} />
       <TarjetaCifra icono={BadgeCheck} etiqueta="Emitidos" valor={resumen?.reduce((t, r) => t + r.emitidos, 0)} detalle="Válidos en la consulta pública"
         tono="ok" activa={state === 'EMITIDO'} alPulsar={() => reset(() => setState(state === 'EMITIDO' ? '' : 'EMITIDO'))} />
-      <TarjetaCifra icono={Ban} etiqueta="Anulados" valor={resumen?.reduce((t, r) => t + r.anulados, 0)} detalle="La consulta los muestra como anulados"
+      <TarjetaCifra icono={Ban} etiqueta="Anulados" valor={resumen?.reduce((t, r) => t + r.anulados, 0)} detalle="Los anulados por error no se muestran en la consulta"
         activa={state === 'ANULADO'} alPulsar={() => reset(() => setState(state === 'ANULADO' ? '' : 'ANULADO'))} />
       <TarjetaCifra icono={Globe2} etiqueta="Marcas con certificados" valor={resumen?.filter(r => r.emitidos + r.anulados > 0).length}
         detalle={resumen ? resumen.filter(r => r.emitidos + r.anulados > 0).map(r => brandName(r.codigoPais)).join(' · ') || 'Ninguna todavía' : '…'} />
@@ -340,6 +366,8 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
         <SearchField value={text} onChange={v => reset(() => setText(v))} placeholder="Código, curso, nombre o documento" label="Buscar certificados personales" />
         <select aria-label="País" value={country} onChange={e => reset(() => setCountry(e.target.value))}><option value="">País</option>{brands.map(b => <option key={b.codigoPais} value={b.codigoPais}>{b.nombre}</option>)}</select>
         <select aria-label="Estado" value={state} onChange={e => reset(() => setState(e.target.value))}><option value="">Estado</option><option value="EMITIDO">Emitidos</option><option value="ANULADO">Anulados</option></select>
+        <label className="orden-listado"><span>Ordenar por</span><select value={orden} onChange={e => reset(() => setOrden(e.target.value as typeof orden))}>
+          <option value="RECIENTES">Recién registrados</option><option value="EMISION">Fecha de emisión</option></select></label>
         {filtered && <Boton variante="texto" onClick={() => reset(() => { setText(''); setCountry(''); setState(''); })}><FilterX size={14} aria-hidden /> Limpiar</Boton>}
       </div>
       {error && <div className="notice" role="alert">{error}</div>}

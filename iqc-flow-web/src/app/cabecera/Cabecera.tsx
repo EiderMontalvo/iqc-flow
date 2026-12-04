@@ -68,7 +68,7 @@ export function Cabecera({ user, espacio, titulo, noLeidas, verNotificaciones, t
           <div className="menu-perfil-apariencia" role="radiogroup" aria-label="Apariencia"><span>Apariencia</span>
             <div>{APARIENCIAS.map(([clave, nombre, Icono]) => <button key={clave} type="button" role="radio" aria-checked={apariencia === clave}
               className={apariencia === clave ? 'elegida' : ''} onClick={() => cambiarApariencia(clave)}><Icono size={15} aria-hidden />{nombre}</button>)}</div></div>
-          <button role="menuitem" onClick={() => { setAbierto(false); setPerfil(true); }}><UserRound size={16} aria-hidden /> Mi perfil, firma y contraseña</button>
+          <button role="menuitem" onClick={() => { setAbierto(false); setPerfil(true); }}><UserRound size={16} aria-hidden /> Mi perfil y contraseña</button>
           <button role="menuitem" className="peligro" onClick={() => { setAbierto(false); cerrarSesion(); }}><LogOut size={16} aria-hidden /> Cerrar sesión</button>
         </div>}
       </div>

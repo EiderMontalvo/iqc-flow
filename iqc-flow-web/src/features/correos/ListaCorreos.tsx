@@ -33,14 +33,17 @@ export function ListaCorreos({ datos, cargando, error, seleccionId, hayBorrador,
         className={`correo-fila ${nuevo ? 'nuevo' : ''}`} onClick={() => alAbrir(m.id)}>
         <span className="correo-fila-cabeza">
           <span className="correo-remitente">{quienEscribe(m)}</span>
-          <time dateTime={m.fecha} title={stamp(m.fecha)}>{relativa(m.fecha)}</time>
+          <span className="correo-fila-donde">{mostrarCuenta && <span className="correo-cuenta">{nombreCuenta(m.cuenta)}</span>}
+            <time dateTime={m.fecha} title={stamp(m.fecha)}>{relativa(m.fecha)}</time></span>
         </span>
-        <span className="correo-asunto"><span className="correo-asunto-titulo">{m.asunto || '(sin asunto)'}</span>{m.extracto && <span className="correo-extracto"> — {m.extracto}</span>}</span>
+        <span className="correo-asunto correo-asunto-titulo">{m.asunto || '(sin asunto)'}</span>
+        {m.extracto && <span className="correo-extracto">{m.extracto}</span>}
+        {/* Solo lo que aporta: el tipo salvo «Otro», el estado salvo «Nuevo» (ya lo dice la negrita), adjuntos, borrador y buzón */}
         <span className="correo-fila-pie">
-          <EtiquetaTipo tipo={m.tipo} /><EtiquetaEstado estado={m.estado} />
+          {m.tipo !== 'OTRO' && <EtiquetaTipo tipo={m.tipo} />}
+          {nuevo ? <span className="sr-only">Nuevo, sin tratar</span> : <EtiquetaEstado estado={m.estado} />}
           {m.adjuntos > 0 && <span className="correo-adjunto" title={`${m.adjuntos} adjunto${m.adjuntos === 1 ? '' : 's'}`}><Paperclip size={13} aria-hidden /><span className="sr-only">{m.adjuntos} {m.adjuntos === 1 ? 'adjunto' : 'adjuntos'}</span><span aria-hidden>{m.adjuntos}</span></span>}
           {hayBorrador(m.id) && <span className="correo-borrador">Borrador</span>}
-          {mostrarCuenta && <span className="correo-cuenta">{nombreCuenta(m.cuenta)}</span>}
         </span>
       </button>;
     })}

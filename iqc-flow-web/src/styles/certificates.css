@@ -188,3 +188,11 @@ p.pdf-adjunto { cursor: default; }
 .form-ficha { display: grid; gap: var(--e3); max-width: 520px; }
 .form-ficha .acciones-pdf { margin-top: 0; }
 .form-ficha > button { justify-self: start; }
+
+/* Anular un certificado personal: elegir si fue un error de registro o la anulación de uno entregado (ADR-054) */
+.anulacion-tipo { display: grid; gap: var(--e2); margin: 0; padding: 0; border: 0; }
+.anulacion-tipo legend { margin-bottom: var(--e1); font-size: var(--tam-sm); font-weight: var(--peso-fuerte); color: var(--texto); }
+.anulacion-tipo label { display: flex; align-items: flex-start; gap: var(--e2); padding: var(--e2) var(--e3); border: 1px solid var(--borde); border-radius: var(--radio-sm); background: var(--superficie); font-size: var(--tam-sm); color: var(--texto-2); cursor: pointer; }
+.anulacion-tipo label:has(input:checked) { border-color: var(--accion); background: var(--accion-suave); }
+.anulacion-tipo input { margin-top: 3px; flex: none; }
+.anulacion-tipo strong { color: var(--texto); }

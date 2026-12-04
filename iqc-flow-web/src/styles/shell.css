@@ -174,3 +174,9 @@
 .fondo-cajon .fondo-tematico { inset: 0 0 auto 0; height: 100dvh; background: none; }
 .fondo-cajon .fondo-tematico span { opacity: .14; }
 .espacio-formulario > :not(.fondo-cajon), .dialog > :not(.fondo-cajon):not(.dialog-header) { position: relative; }
+/* Temática con imágenes propias: más suaves que los íconos para no competir con el contenido */
+.fondo-tematico span.con-imagen { opacity: .28; }
+:root[data-theme="dark"] .fondo-tematico span.con-imagen { opacity: .2; }
+.fondo-cajon .fondo-tematico span.con-imagen { opacity: .13; }
+.fondo-tematico img { display: block; height: auto; user-select: none; }
+.tematica-miniatura { object-fit: contain; }

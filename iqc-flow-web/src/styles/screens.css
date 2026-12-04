@@ -114,6 +114,15 @@
 .task-state { display: inline-flex; align-items: center; padding: 1px var(--e2); border-radius: 999px; background: var(--neutro-suave); color: var(--texto-suave); font-size: var(--tam-xs); font-weight: 600; white-space: nowrap; }
 .task-state.overdue { background: var(--mal-suave); color: var(--mal); }
 .task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
+/* Detalle de un seguimiento: avanzar (izquierda) y cambiar el plan (derecha, en texto), separados */
+.tarea-acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e3) var(--e4); padding-top: var(--e1); }
+.tarea-acciones-avance, .tarea-acciones-plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
+.tarea-seccion { display: grid; gap: var(--e2); }
+.tarea-seccion > h3 { font-size: var(--tam-sm); text-transform: none; letter-spacing: 0; color: var(--texto); }
+.tarea-historial { display: grid; margin: 0; padding: 0; list-style: none; }
+.tarea-historial li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--e2); padding: var(--e2) 0; border-bottom: 1px solid var(--borde-suave); font-size: var(--tam-sm); color: var(--texto-2); }
+.tarea-historial li strong { color: var(--texto); font-weight: var(--peso-fuerte); }
+.tarea-historial-motivo { flex-basis: 100%; color: var(--texto-2); }
 .task-action-form { display: grid; gap: var(--e3); padding: var(--e4); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie-2); }
 @media (max-width: 760px) {
 }
@@ -136,6 +145,13 @@
 .contact-roles, .role-fieldset { display: flex; flex-wrap: wrap; gap: var(--e2) var(--e4); margin: 0; }
 .contact-roles legend, .role-fieldset legend { width: 100%; }
 .contact-roles label, .role-fieldset label, .inline-check { display: inline-flex; align-items: center; gap: var(--e2); font-weight: 500; }
+/* Roles: el nombre arriba y su descripción debajo (antes salían pegados en una sola línea) */
+.role-fieldset { display: grid; gap: var(--e2); }
+.role-fieldset label { display: flex; align-items: flex-start; gap: var(--e3); padding: var(--e2) 0; }
+.role-fieldset label input { margin-top: 3px; flex: none; }
+.role-fieldset label > span { display: grid; gap: 2px; }
+.role-fieldset label strong { color: var(--texto); font-weight: var(--peso-fuerte); }
+.role-fieldset label small { color: var(--texto-2); font-size: var(--tam-sm); line-height: 1.4; }
 .client-activity { display: grid; gap: var(--e3); }
 .activity-summary { color: var(--texto-suave); }
 
@@ -272,8 +288,13 @@
 @media (max-width: 760px) { .portal-estado-cifras { grid-template-columns: 1fr; } .portal-estado-cifras > div { border-left: 0; border-top: 1px solid var(--borde-suave); } .portal-estado-cifras > div:first-child { border-top: 0; } }
 
 /* Contraseña temporal en el cajón de usuario */
-.contrasena-temporal { padding-top: var(--e5); border-top: 1px solid var(--borde); }
-.contrasena-temporal h3 { display: flex; align-items: center; gap: var(--e2); font-size: var(--tam-md); }
+/* Editar usuario: franja de la cuenta (último acceso y contraseña) arriba, dentro del margen del panel */
+.usuario-cuenta { display: grid; gap: var(--e3); margin: var(--e5) var(--e6) 0; padding: var(--e3) var(--e4); border-radius: var(--radio); background: var(--superficie-2); }
+.contrasena-temporal { display: grid; gap: var(--e3); padding-top: var(--e3); border-top: 1px solid var(--borde-suave); }
+.contrasena-temporal.cerrada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e2); }
+.contrasena-temporal.cerrada > span, .contrasena-temporal-titulo > span { display: inline-flex; align-items: center; gap: var(--e2); color: var(--texto-2); font-size: var(--tam-sm); font-weight: var(--peso-fuerte); }
+.contrasena-temporal-titulo { display: flex; align-items: center; justify-content: space-between; gap: var(--e2); }
+.contrasena-temporal .form-hint { margin: 0; }
 .contrasena-temporal-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: var(--e2); }
 .contrasena-temporal-fila input { font-family: var(--fuente-mono, ui-monospace, monospace); letter-spacing: .03em; }
 .contrasena-temporal code { padding: 1px 6px; border-radius: 4px; background: var(--superficie-hundida); color: var(--texto); font-weight: 600; user-select: all; }
@@ -415,6 +436,42 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .lista-certificados .check-row { align-items: flex-start; gap: var(--e3); padding: var(--e2) 0; }
 .lista-certificados .check-row input { margin-top: 3px; }
 .lista-certificados .check-row small { display: block; color: var(--texto-2); font-size: var(--tam-xs); }
-.perfil-dialogo .mi-firma { padding-bottom: var(--e5); margin-bottom: var(--e5); border-bottom: 1px solid var(--borde); }
-.mi-firma-vista { max-width: 260px; max-height: 110px; object-fit: contain; background: #fff; border: 1px dashed var(--borde); border-radius: var(--radio-s, 6px); padding: var(--e2); }
-.mi-firma-elegir { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3); }
+
+/* Correo nuevo de la empresa: la parte local con el dominio fijo al lado */
+.campo-con-sufijo { display: flex; align-items: stretch; }
+.campo-con-sufijo input { flex: 1; min-width: 0; border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.campo-con-sufijo .sufijo { display: grid; place-items: center; padding: 0 var(--e3); border: 1px solid var(--borde-fuerte); border-left: 0;
+  border-radius: 0 var(--radio-sm, 6px) var(--radio-sm, 6px) 0; background: var(--superficie-2); color: var(--texto-2); font-size: var(--tam-sm); white-space: nowrap; }
+.buzon-clave { font-size: var(--tam-lg); letter-spacing: .04em; user-select: all; }
+
+/* Usuarios: último inicio de sesión con fecha y hora exactas, y «hace…» debajo */
+.usuario-acceso-fecha { display: grid; gap: 1px; }
+.usuario-acceso-fecha time { color: var(--texto); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usuario-acceso-fecha > span { color: var(--texto-3); font-size: var(--tam-xs); }
+.usuario-acceso-nunca { color: var(--texto-3); }
+.usuario-acceso { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e1) var(--e3); margin: 0; font-size: var(--tam-sm); }
+.usuario-acceso > span:first-child { color: var(--texto-2); font-weight: var(--peso-fuerte); }
+
+/* «Ordenar por» en los listados de certificados: con su nombre delante, como los filtros con etiqueta */
+.orden-listado { display: inline-flex; align-items: center; gap: var(--e2); white-space: nowrap; }
+.orden-listado > span { color: var(--texto-3); font-size: var(--tam-sm); font-weight: var(--peso-fuerte); }
+.orden-listado select { width: auto; }
+
+/* Cartas: acciones, envío por correo y su historial */
+.carta-acciones { justify-content: flex-start; flex-wrap: wrap; }
+.carta-envio h3, .carta-envios h3 { margin: 0; font-size: var(--tam-md); }
+.carta-contactos { display: flex; flex-wrap: wrap; gap: var(--e2); }
+.chip-contacto { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: var(--e1) var(--e3); border: 1px solid var(--borde);
+  border-radius: var(--radio-pildora); background: var(--superficie); color: var(--texto); font: inherit; font-size: var(--tam-sm); cursor: pointer; max-width: 100%; }
+.chip-contacto:hover { border-color: var(--accion); background: var(--accion-suave); }
+.chip-contacto:focus-visible { outline: 2px solid var(--accion); outline-offset: 2px; }
+.chip-contacto small { color: var(--texto-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carta-adjunto { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--texto-2); font-size: var(--tam-sm); }
+.carta-envios { display: grid; gap: var(--e2); padding-top: var(--e4); border-top: 1px solid var(--borde); }
+.carta-envios ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e3); }
+.carta-envios li { display: grid; gap: 2px; font-size: var(--tam-sm); }
+.carta-envios li strong { overflow-wrap: anywhere; }
+.carta-envios li span { color: var(--texto-2); font-size: var(--tam-xs); }
+.carta-eliminar { justify-content: flex-start; padding-top: var(--e4); border-top: 1px solid var(--borde); }
+.celda-recortada { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texto-2); font-size: var(--tam-xs); }
+.texto-tenue { color: var(--texto-3); }

@@ -40,7 +40,7 @@ export function Login({ onLogin }: { onLogin: (user: CurrentUser) => void }) {
     try { await api.login(correo, contrasena); onLogin(await api.me()); }
     catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
-  return <AccesoLayout titulo="IQC Flow" texto="Certificados, clientes y seguimientos de IQC Perú e IQC LATAM, en un solo lugar.">
+  return <AccesoLayout titulo="IQC Core" texto="Certificados, clientes y seguimientos de IQC Perú e IQC LATAM, en un solo lugar.">
     {olvido ? <Olvido correoInicial={correo} volver={() => setOlvido(false)} /> : <form className="acceso-form" onSubmit={submit} aria-labelledby="acceso-titulo">
       <h2 id="acceso-titulo">Iniciar sesión</h2>
       <label>Correo electrónico<input type="email" autoComplete="username" value={correo} onChange={e => setCorreo(e.target.value)} required autoFocus /></label>

@@ -19,14 +19,20 @@ function sugerir() {
  */
 export function ContrasenaTemporal({ user, alGuardar }: { user: AppUser; alGuardar: (u: AppUser) => void }) {
   const [clave, setClave] = useState(''), [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState(''), [lista, setLista] = useState('');
+  const [error, setError] = useState(''), [lista, setLista] = useState(''), [abierto, setAbierto] = useState(false);
   async function guardar(e: FormEvent) {
     e.preventDefault(); setOcupado(true); setError(''); setLista('');
     try { const u = await api.setTemporaryPassword(user.id, clave, user.version); alGuardar(u); setLista(clave); setClave(''); }
     catch (err) { setError(errorText(err)); } finally { setOcupado(false); }
   }
-  return <form className="client-form contrasena-temporal" onSubmit={guardar}>
-    <h3><KeyRound size={16} aria-hidden /> Contraseña temporal</h3>
+  // Cerrada muestra solo el botón; abierta, el formulario en el mismo lugar (no al fondo del panel)
+  if (!abierto && !lista) return <div className="contrasena-temporal cerrada">
+    <span><KeyRound size={16} aria-hidden /> Contraseña</span>
+    <Boton type="button" variante="secundario" pequeno onClick={() => setAbierto(true)}>Asignar contraseña temporal</Boton>
+  </div>;
+  return <form className="contrasena-temporal" onSubmit={guardar}>
+    <div className="contrasena-temporal-titulo"><span><KeyRound size={16} aria-hidden /> Contraseña temporal</span>
+      {!lista && <Boton type="button" variante="texto" pequeno onClick={() => { setAbierto(false); setClave(''); setError(''); }}>Cancelar</Boton>}</div>
     <p className="form-hint">Úsala cuando la persona olvidó su contraseña. Deberá cambiarla al ingresar; su contraseña anterior deja de funcionar.</p>
     <div className="contrasena-temporal-fila">
       <label>Nueva contraseña temporal<input value={clave} onChange={e => setClave(e.target.value)} minLength={LONGITUD_MINIMA_CONTRASENA} maxLength={128} required spellCheck={false} autoComplete="off" /></label>

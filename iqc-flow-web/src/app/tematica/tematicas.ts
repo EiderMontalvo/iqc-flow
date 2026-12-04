@@ -7,7 +7,7 @@ import { BanderaPeru, Calabaza } from './iconosPropios';
 
 /** En el orden del calendario: así aparecen en Configuración */
 export type ClaveTematica = 'ANO_NUEVO' | 'SAN_VALENTIN' | 'DIA_DE_LA_MUJER' | 'DIA_DE_LA_MADRE' | 'DIA_DEL_PADRE' | 'FIESTAS_PATRIAS'
-  | 'PRIMAVERA' | 'HALLOWEEN' | 'NAVIDAD';
+  | 'PRIMAVERA' | 'HALLOWEEN' | 'NAVIDAD' | 'POMPOMPURIN';
 export type ValorTematica = 'NINGUNA' | 'AUTOMATICA' | ClaveTematica;
 
 export interface Tematica {
@@ -18,6 +18,13 @@ export interface Tematica {
   iconos: Array<ComponentType<LucideProps>>;
   /** Tintas de los íconos del fondo, en orden; se reparten entre los íconos */
   colores: string[];
+  /**
+   * Imágenes propias en vez de íconos (PNG transparentes en public/tematicas/…). Solo con material que IQC tenga derecho a usar;
+   * los originales no se guardan en el servidor
+   */
+  imagenes?: string[];
+  /** No se activa sola con «Automática»: solo si MASTER la elige */
+  soloManual?: boolean;
 }
 
 export const TEMATICAS: Record<ClaveTematica, Tematica> = {
@@ -39,6 +46,8 @@ export const TEMATICAS: Record<ClaveTematica, Tematica> = {
     iconos: [Calabaza, Ghost, Moon, Candy], colores: ['#e8741c', '#6b2fa3', '#3a3a46'] },
   NAVIDAD: { nombre: 'Navidad', cuando: '1 al 26 de diciembre', saludo: '¡Feliz Navidad!',
     iconos: [TreePine, Gift, Snowflake, Star, CandyCane], colores: ['#c8102e', '#0f7b3f', '#b8860b'] },
+  POMPOMPURIN: { nombre: 'Pompompurin', cuando: 'Solo cuando se elige aquí', saludo: '¡Que tengas un dulce día!', iconos: [], colores: [],
+    imagenes: ['/tematicas/pompompurin/pompompurin-1.png', '/tematicas/pompompurin/pompompurin-2.png', '/tematicas/pompompurin/pompompurin-3.png'], soloManual: true },
 };
 
 /** n-ésimo domingo del mes (mes 0-11) */

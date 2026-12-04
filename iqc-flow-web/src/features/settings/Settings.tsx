@@ -24,7 +24,7 @@ const SECCIONES: Record<Seccion, DefSeccion> = {
   comercial: { titulo: 'Comercial', resumen: 'Cuándo se avisa al responsable de una cotización sin respuesta.', icono: Handshake },
   administracion: { titulo: 'Administración y logística', resumen: 'Herramientas del rol Administración.', icono: Wrench },
   firma: { titulo: 'Firma de certificados', resumen: 'Quién firma antes de emitir (DDC-PRO-003).', icono: PenLine },
-  correo: { titulo: 'Correo', resumen: 'La cuenta con la que IQC Flow envía correos y una prueba para comprobarla.', icono: Mail },
+  correo: { titulo: 'Correo', resumen: 'La cuenta con la que IQC Core envía correos y una prueba para comprobarla.', icono: Mail },
   personas: { titulo: 'Opciones por persona', resumen: 'Apaga opciones a alguien concreto sin cambiar al resto.', icono: UserCog },
   tematica: { titulo: 'Temática de temporada', resumen: 'Fondo con íconos de la fecha y saludo para todos.', icono: Palette },
 };

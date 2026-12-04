@@ -30,7 +30,9 @@ export function TematicaTemporada({ valor, ocupado, alElegir }: Props) {
       <p className="config-nota">Se queda puesta hasta que elijas otra. En orden del calendario.</p>
       <div className="tematica-opciones">
         {(Object.keys(TEMATICAS) as ClaveTematica[]).map(k => { const t = TEMATICAS[k];
-          return opcion(k, t.nombre, t.cuando, [...new Set(t.iconos)].slice(0, 3).map((Icono, i) => <Icono key={i} size={20} style={{ color: t.colores[i % t.colores.length] }} />)); })}
+          return opcion(k, t.nombre, t.cuando, t.imagenes
+            ? t.imagenes.slice(0, 2).map(src => <img key={src} src={src} alt="" width={26} height={26} className="tematica-miniatura" />)
+            : [...new Set(t.iconos)].slice(0, 3).map((Icono, i) => <Icono key={i} size={20} style={{ color: t.colores[i % t.colores.length] }} />)); })}
       </div>
     </div>
   </div>;

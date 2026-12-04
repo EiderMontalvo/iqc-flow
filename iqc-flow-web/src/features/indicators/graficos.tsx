@@ -64,8 +64,8 @@ export function definiciones({ certificados: c, seguimientos: s, clientes: k }: 
       detalle: `${n(total(k.porEstado))} clientes y prospectos sin archivar`, unica: p => `clientes, todos ${p.etiqueta.toLowerCase()}`,
       vacio: 'Todavía no hay clientes registrados.' },
     altas: k && { titulo: 'Clientes nuevos por mes', forma: 'area', datos: k.altasPorMes, unidad: CLIENTE, categoria: 'Mes', temporal: true,
-      detalle: `${n(total(k.altasPorMes))} registrados en IQC Flow en los últimos 12 meses`,
-      vacio: 'Aún no hay clientes nuevos registrados en IQC Flow. Los importados del panel anterior no cuentan como altas.', etiquetaEje: 'Clientes nuevos cada mes' },
+      detalle: `${n(total(k.altasPorMes))} registrados en IQC Core en los últimos 12 meses`,
+      vacio: 'Aún no hay clientes nuevos registrados en IQC Core. Los importados del panel anterior no cuentan como altas.', etiquetaEje: 'Clientes nuevos cada mes' },
   };
 }
 

@@ -5,18 +5,56 @@ import { errorText, kb, stamp } from '../../lib/format';
 import { Icono } from '../../lib/iconos';
 import { BuscadorCliente } from '../../components/BuscadorCliente';
 import { Boton, BotonEnlace } from '../../components/ui/Boton';
-import { Campo } from '../../components/ui/Campo';
-import { GrupoBotones } from '../../components/ui/GrupoBotones';
 import type { Borrador } from './borradores';
 import { Compositor, type DatosEnvio, type TonoIa } from './Compositor';
 import { EtiquetaTipo, ESTADOS, TIPOS, nombreCuenta, quienEscribe } from './etiquetas';
 
-const ESTADOS_OPCIONES = (Object.keys(ESTADOS) as MailState[]).map(valor => ({ valor, etiqueta: ESTADOS[valor], titulo: valor === 'NUEVO' ? 'Nuevo: sin tratar. Nadie lo ha tomado ni respondido' : undefined }));
+const ESTADOS_LISTA = Object.keys(ESTADOS) as MailState[];
 const respuestaDe = (asunto: string) => /^re:/i.test(asunto.trim()) ? asunto.trim() : `Re: ${asunto.trim()}`;
 
+/** Por qué tiene ese tipo, en una línea: «Clasificado por IA: SUNAT solicita…» (el motivo de la IA ya viene con «IA: », que no se repite) */
 function origenDelTipo(d: MailDetail) {
-  const motivo = d.motivoTipo ? `: ${d.motivoTipo.replace(/\.$/, '')}` : '';
+  const motivo = d.motivoTipo ? `: ${d.motivoTipo.replace(/^IA:\s*/, '').replace(/\.$/, '')}` : '';
   return d.origenTipo === 'MANUAL' ? 'Tipo elegido por una persona' : `Clasificado por ${d.origenTipo === 'IA' ? 'IA' : 'reglas'}${motivo}`;
+}
+
+/** Iniciales para el círculo del remitente: «Veit Rodriguez» → «VR»; un correo sin nombre, su primera letra */
+const iniciales = (nombre: string) => nombre.replace(/<.*?>|["']/g, '').split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('') || '?';
+
+type Bloque = { clase: 'texto'; texto: string } | { clase: 'reenvio'; filas: Array<[string, string]> } | { clase: 'cita'; texto: string };
+const CABECERA_REENVIO = /^\s*(De|From|Enviado(?: el)?|Sent|Fecha|Date|Para|To|CC|Cc|CCO|Asunto|Subject|Importancia|Importance)\s*:\s*(.*)$/;
+const SEPARADOR_REENVIO = /^\s*-{3,}\s*(Original Message|Mensaje original|Forwarded message|Mensaje reenviado)?\s*-{0,}\s*$/i;
+
+/**
+ * Parte el texto plano en bloques para leerlo mejor: las cabeceras de un reenvío («De: / Enviado el: / Para: / Asunto:») se ven como una
+ * ficha aparte y lo citado con «>» como cita; el resto es el mensaje. Solo cambia cómo se ve: el texto es el mismo
+ */
+function bloques(texto: string): Bloque[] {
+  const lineas = texto.split(/\r?\n/), salida: Bloque[] = [];
+  let i = 0, suelto: string[] = [];
+  const cerrar = () => { const t = suelto.join('\n').replace(/^\n+|\n+$/g, ''); if (t) salida.push({ clase: 'texto', texto: t }); suelto = []; };
+  while (i < lineas.length) {
+    let j = i; const filas: Array<[string, string]> = [];
+    if (SEPARADOR_REENVIO.test(lineas[j])) j++;
+    for (let m; j < lineas.length && (m = CABECERA_REENVIO.exec(lineas[j])); j++) filas.push([m[1], m[2]]);
+    if (filas.length >= 2) { cerrar(); salida.push({ clase: 'reenvio', filas }); i = j; continue; }
+    if (/^\s*>/.test(lineas[i])) {
+      cerrar(); const citadas: string[] = [];
+      for (; i < lineas.length && /^\s*>/.test(lineas[i]); i++) citadas.push(lineas[i].replace(/^\s*>\s?/, ''));
+      salida.push({ clase: 'cita', texto: citadas.join('\n') }); continue;
+    }
+    suelto.push(lineas[i]); i++;
+  }
+  cerrar();
+  return salida;
+}
+
+function TextoCorreo({ texto }: { texto: string }) {
+  const partes = useMemo(() => bloques(texto), [texto]);
+  return <div className="correo-texto">{partes.map((b, i) => b.clase === 'reenvio'
+    ? <dl key={i} className="correo-reenvio">{b.filas.map(([k, v], j) => <div key={j}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    : b.clase === 'cita' ? <blockquote key={i}>{b.texto}</blockquote>
+    : <p key={i}>{b.texto}</p>)}</div>;
 }
 
 interface Props {
@@ -30,13 +68,13 @@ interface Props {
 /** Lectura de un correo: quién lo escribió, qué hacer con él, el texto (siempre texto plano), y debajo la respuesta, los adjuntos y el hilo */
 export function LecturaCorreo(p: Props) {
   const d = p.detalle;
-  const [respondiendo, setRespondiendo] = useState(!!p.borrador), [tipoElegido, setTipoElegido] = useState<MailType>(d.tipo), [vinculando, setVinculando] = useState(false);
+  const [respondiendo, setRespondiendo] = useState(!!p.borrador), [vinculando, setVinculando] = useState(false);
   const [resumen, setResumen] = useState<MailAiSummary | null>(null), [resumiendo, setResumiendo] = useState(false), [errorIa, setErrorIa] = useState('');
   const compositor = useRef<HTMLElement>(null), respuestasPrevias = useRef(d.respuestas.length), esperaFoco = useRef(false);
   const iaLista = !!p.ia?.disponible;
   // El texto se muestra sin las rachas de líneas vacías que dejan los correos con plantilla
-  const texto = useMemo(() => d.texto.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim(), [d.texto]);
-  useEffect(() => { setTipoElegido(d.tipo); }, [d.tipo]);
+  // y sin las marcas de imágenes incrustadas («[cid:image002.png@…]»), que no se pueden mostrar y solo estorban
+  const texto = useMemo(() => d.texto.replace(/\[cid:[^\]\s]+\]/g, '').replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim(), [d.texto]);
   useEffect(() => { if (respondiendo) compositor.current?.scrollIntoView({ block: 'nearest' }); }, [respondiendo]);
   // Tras enviar, el foco pasa al encabezado de las respuestas enviadas (si no, caería al principio de la página)
   useEffect(() => {
@@ -64,38 +102,42 @@ export function LecturaCorreo(p: Props) {
     <Boton variante="texto" icono={ArrowLeft} className="solo-movil" onClick={p.alVolver}>Volver a la lista</Boton>
     <header className="correo-cabecera">
       <h2 id="correo-asunto" tabIndex={-1}>{d.asunto || '(sin asunto)'}</h2>
-      <p className="correo-de"><strong>{quienEscribe(d)}</strong>{d.remitenteNombre && <> <span className="correo-direccion">&lt;{d.remitenteCorreo}&gt;</span></>}
-        {' · '}<time dateTime={d.fecha}>{stamp(d.fecha)}</time>{' · '}buzón {nombreCuenta(d.cuenta)}
-        {d.tieneEml && <>{' · '}<BotonEnlace variante="texto" icono={Download} href={api.mailEmlUrl(d.id)}>Original (.eml)</BotonEnlace></>}</p>
-      {(d.cc || /[,;]/.test(d.para ?? '')) && <p className="correo-de correo-direccion">Para {d.para}{d.cc && <> · Cc {d.cc}</>}</p>}
+      <div className="correo-remite">
+        <span className="correo-avatar" aria-hidden>{iniciales(quienEscribe(d))}</span>
+        <div className="correo-remite-datos">
+          <p><strong>{quienEscribe(d)}</strong>{d.remitenteNombre && <> <span className="correo-direccion">{d.remitenteCorreo}</span></>}</p>
+          <p className="correo-meta"><time dateTime={d.fecha}>{stamp(d.fecha)}</time> · Llegó a {nombreCuenta(d.cuenta)}
+            {(d.cc || /[,;]/.test(d.para ?? '')) && <> · Para {d.para}{d.cc && <> · Cc {d.cc}</>}</>}</p>
+        </div>
+        {d.tieneEml && <BotonEnlace variante="texto" icono={Download} href={api.mailEmlUrl(d.id)} title="Descargar el correo original (.eml)">Original</BotonEnlace>}
+      </div>
     </header>
 
     <div className="correo-acciones" role="group" aria-label="Qué hacer con este correo">
       {p.puedeResponder && <Boton variante="primario" pequeno icono={Icono.responder} onClick={() => setRespondiendo(true)} disabled={respondiendo}>Responder</Boton>}
       {p.puedeCotizar && <Boton variante="secundario" pequeno icono={Icono.cotizacion} onClick={p.alCotizar}>Crear cotización</Boton>}
       {p.puedeSeguimiento && <Boton variante="secundario" pequeno icono={Icono.seguimiento} onClick={p.alSeguimiento}>Crear seguimiento</Boton>}
-      {p.puedeResponder && <Boton variante="secundario" pequeno icono={Icono.ia} onClick={resumir} cargando={resumiendo} disabled={!iaLista || resumiendo} aria-describedby={motivoIa}>Resumir con IA</Boton>}
+      {p.puedeResponder && <Boton variante="texto" pequeno icono={Icono.ia} className="correo-accion-ia" onClick={resumir} cargando={resumiendo} disabled={!iaLista || resumiendo || !!resumen}
+        aria-describedby={motivoIa}>Resumir con IA</Boton>}
     </div>
 
-    <div className="correo-clasificacion">
-      <Campo etiqueta="Tipo" ayuda={origenDelTipo(d)}>{a => <div className="correo-tipo-fila">
-        <select {...a} value={tipoElegido} disabled={!p.puedeResponder || p.guardando} onChange={e => setTipoElegido(e.target.value as MailType)}>
-          {(Object.keys(TIPOS) as MailType[]).map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select>
-        {tipoElegido !== d.tipo && <Boton variante="primario" pequeno disabled={p.guardando} onClick={() => void p.alActualizar({ tipo: tipoElegido })}>Aplicar</Boton>}
-      </div>}</Campo>
-      {p.puedeResponder
-        ? <GrupoBotones etiqueta="Estado" valor={d.estado} opciones={ESTADOS_OPCIONES} deshabilitado={p.guardando} onElegir={estado => void p.alActualizar({ estado })} />
-        : <div className="campo"><span className="etiqueta-campo">Estado</span><span>{ESTADOS[d.estado]}</span></div>}
-      <div className="campo correo-cliente">
-        <span className="etiqueta-campo">Cliente</span>
+    {/* La ficha: tipo, estado y cliente en una sola línea. Tipo y estado se guardan al elegir (sin «Aplicar») */}
+    <div className="correo-ficha">
+      <label className="correo-ficha-campo"><span>Tipo</span>
+        <select value={d.tipo} disabled={!p.puedeResponder || p.guardando} onChange={e => void p.alActualizar({ tipo: e.target.value as MailType })}>
+          {(Object.keys(TIPOS) as MailType[]).map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select></label>
+      <label className="correo-ficha-campo"><span>Estado</span>
+        <select value={d.estado} disabled={!p.puedeResponder || p.guardando} onChange={e => void p.alActualizar({ estado: e.target.value as MailState })}>
+          {ESTADOS_LISTA.map(e => <option key={e} value={e}>{e === 'NUEVO' ? 'Nuevo (sin tratar)' : ESTADOS[e]}</option>)}</select></label>
+      <div className="correo-ficha-campo correo-cliente"><span>Cliente</span>
         {d.cliente
-          ? <div className="correo-cliente-fila"><Icono.cliente size={16} aria-hidden /><strong>{d.cliente.razonSocial}</strong>
-            <Boton variante="texto" onClick={p.alIrAClientes}>Ver en Clientes</Boton>
-            {p.puedeResponder && <Boton variante="texto" className="danger" disabled={p.guardando} onClick={() => void p.alActualizar({ quitarCliente: true })}>Quitar vínculo</Boton>}</div>
-          : <div className="correo-cliente-fila"><span className="correo-direccion">Sin vincular</span>
-            {p.puedeResponder && <Boton variante="texto" onClick={() => setVinculando(v => !v)} aria-expanded={vinculando}>{vinculando ? 'Cancelar' : 'Vincular a un cliente'}</Boton>}</div>}
+          ? <span className="correo-cliente-fila"><Icono.cliente size={16} aria-hidden /><BotonEnlaceCliente nombre={d.cliente.razonSocial} alIr={p.alIrAClientes} />
+            {p.puedeResponder && <Boton variante="texto" pequeno className="danger" disabled={p.guardando} onClick={() => void p.alActualizar({ quitarCliente: true })}>Quitar</Boton>}</span>
+          : p.puedeResponder ? <Boton variante="texto" pequeno onClick={() => setVinculando(v => !v)} aria-expanded={vinculando}>{vinculando ? 'Cancelar' : 'Vincular a un cliente'}</Boton>
+          : <span className="correo-direccion">Sin vincular</span>}
       </div>
     </div>
+    <p className="correo-motivo">{origenDelTipo(d)}</p>
     {vinculando && !d.cliente && <BuscadorCliente etiqueta="Buscar cliente" value={null} onChange={c => { if (c) { setVinculando(false); void p.alActualizar({ clienteId: c.id }); } }} />}
 
     {/* La región existe siempre: un lector de pantalla solo anuncia lo que aparece en una región que ya estaba en la página */}
@@ -113,7 +155,7 @@ export function LecturaCorreo(p: Props) {
 
     <section className="correo-texto-zona" aria-label="Texto del correo">
       {d.textoTruncado && <p className="notice" role="note">El correo es muy largo y aquí se muestra solo el principio. El mensaje completo está en el original (.eml).</p>}
-      <div className="correo-texto">{texto || '(Sin texto: el correo solo trae adjuntos o imágenes.)'}</div>
+      {texto ? <TextoCorreo texto={texto} /> : <p className="correo-sin-texto">Sin texto: el correo solo trae adjuntos o imágenes.</p>}
     </section>
 
     {p.puedeResponder && respondiendo && <section ref={compositor} aria-labelledby="correo-resp-nueva-t" className="correo-compositor-zona">
@@ -132,10 +174,15 @@ export function LecturaCorreo(p: Props) {
     {d.respuestas.length > 0 && <section aria-labelledby="correo-resp-t"><h3 id="correo-resp-t" tabIndex={-1}>Respuestas enviadas ({d.respuestas.length})</h3>
       {d.respuestas.map(r => <article className="correo-respuesta" key={r.id}>
         <p className="correo-respuesta-meta">De {nombreCuenta(r.cuenta)} a <span className="correo-direccion">{r.para}</span> · <time dateTime={r.enviadoEn}>{stamp(r.enviadoEn)}</time></p>
-        <div className="correo-texto">{r.texto}</div></article>)}</section>}
+        <TextoCorreo texto={r.texto} /></article>)}</section>}
 
     {d.hilo.length > 0 && <section aria-labelledby="correo-hilo-t"><h3 id="correo-hilo-t">En la misma conversación</h3>
       <ul className="correo-hilo">{d.hilo.map(h => <li key={h.id}><Boton variante="texto" onClick={() => p.alAbrirOtro(h.id)}>{h.asunto || '(sin asunto)'}</Boton>
         <span>{h.remitenteCorreo} · <time dateTime={h.fecha}>{stamp(h.fecha)}</time></span></li>)}</ul></section>}
   </article>;
+}
+
+/** El nombre del cliente vinculado, que lleva a su ficha en Clientes */
+function BotonEnlaceCliente({ nombre, alIr }: { nombre: string; alIr: () => void }) {
+  return <Boton variante="texto" pequeno className="correo-cliente-nombre" onClick={alIr} title="Ver en Clientes">{nombre}</Boton>;
 }

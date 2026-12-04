@@ -69,7 +69,7 @@ const SPACES: Array<{ roles: string[]; space: Space }> = [
   { roles: ['ADMINISTRACION_LOGISTICA'], space: { name: 'Administración', key: 'administracion', home: 'overview', groups: [
     ['Trabajo', ['overview', 'correos', 'quotes', 'letters']], ['Certificados', ['business']]] } },
 ];
-const FALLBACK: Space = { name: 'IQC Flow', key: 'direccion', home: 'overview', groups: [['Trabajo', ['overview']]] };
+const FALLBACK: Space = { name: 'IQC Core', key: 'direccion', home: 'overview', groups: [['Trabajo', ['overview']]] };
 /**
  * Espacio de trabajo según los roles. Quien tiene varios roles (p. ej. una sola persona lleva Comercial y
  * Administración) ve un espacio que une sus secciones, sin repetir ninguna; Dirección ya lo ve todo.

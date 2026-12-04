@@ -1,6 +1,6 @@
 import {
-  BriefcaseBusiness, Building2, ClipboardCheck, FileSignature, FileText, PenLine, GraduationCap, Handshake, Inbox, ListTodo, Mail, Megaphone, MessageSquareWarning,
-  Receipt, Reply, ShieldAlert, ShieldCheck, Sparkles, UserRoundX, UserSearch,
+  BriefcaseBusiness, Building2, ClipboardCheck, FileSignature, FileText, PenLine, GraduationCap, Handshake, Inbox, ListTodo, Mail, MailWarning, MailX, Megaphone, MessageSquareWarning,
+  Receipt, Reply, Scale, ShieldAlert, ShieldCheck, Sparkles, UserRoundX, UserSearch,
 } from 'lucide-react';
 
 /**
@@ -30,5 +30,8 @@ export const Icono = {
   correoPago: Receipt,
   correoAuditoria: ClipboardCheck,
   correoReclamo: MessageSquareWarning,
+  correoApelacion: Scale,
   correoPublicidad: Megaphone,
+  correoRebote: MailX,
+  correoSospechoso: MailWarning,
 } as const;

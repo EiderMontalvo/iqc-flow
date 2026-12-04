@@ -27,7 +27,7 @@ export function PreguntarBandeja({ ia, cuentas, alAbrirCorreo, alCerrar }: {
   return <Drawer onClose={alCerrar} title="Pregúntale a la bandeja" subtitle="Consulta tus correos en lenguaje natural. Solo lee: no envía ni cambia nada." wide>
     <form className="client-form" onSubmit={preguntar}>
       {!disponible && <p className="notice" role="status"><Icono.ia size={16} aria-hidden /> El asistente de IA está apagado: {ia?.motivo || 'comprobando si está disponible…'}</p>}
-      <p className="notice correos-privacidad" role="note"><Icono.privacidad size={16} aria-hidden /> <span><strong>Privacidad:</strong> para responder, el texto de los correos que encuentre sale de IQC Flow hacia el proveedor de IA.</span></p>
+      <p className="notice correos-privacidad" role="note"><Icono.privacidad size={16} aria-hidden /> <span><strong>Privacidad:</strong> para responder, el texto de los correos que encuentre sale de IQC Core hacia el proveedor de IA.</span></p>
       <Campo etiqueta="Tu pregunta">{a => <textarea {...a} required rows={3} maxLength={1000} value={pregunta} onChange={e => setPregunta(e.target.value)}
         placeholder="Ej.: ¿Qué solicitudes de validación de certificados llegaron esta semana?" disabled={!disponible} />}</Campo>
       <div className="form-grid three">

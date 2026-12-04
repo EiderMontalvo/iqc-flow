@@ -15,6 +15,14 @@ const stateNames: Record<string, string> = {
   PENDIENTE: 'Pendiente', EN_CURSO: 'En curso', EN_ESPERA: 'En espera',
   COMPLETADA: 'Completada', CANCELADA: 'Cancelada',
 };
+/** Qué pasó, en palabras: «Creada», «Reprogramada»… (no el código del evento) */
+const EVENTOS: Record<string, string> = {
+  CREADA: 'Creado', EDITADA: 'Editado', ESTADO_CAMBIADO: 'Cambió de estado', REASIGNADA: 'Reasignado', REPROGRAMADA: 'Reprogramado',
+  COMPLETADA: 'Completado', CANCELADA: 'Cancelado',
+};
+/** Las fechas que traen las descripciones automáticas («antes del 2026-12-25») se leen como fecha: «25 dic. 2026» */
+const fechasLegibles = (texto: string) => texto.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, a, m, d) =>
+  new Date(Number(a), Number(m) - 1, Number(d)).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }));
 const resultNames: Record<string, string> = {
   REALIZADA: 'Realizada', CONTACTADO: 'Contactado', SIN_RESPUESTA: 'Sin respuesta',
   INTERESADO: 'Interesado', ACEPTADO: 'Aceptado', RECHAZADO: 'Rechazado', NO_APLICA: 'No aplica',
@@ -106,19 +114,25 @@ function TaskDetailPanel({ task, onClose, onUpdate, busy, error }: {
         <BotonIcono etiqueta="Cerrar" icono={X} tamano={18} type="button" onClick={onClose} /></div>
       <div className="detail-body">
         <div className="detail-meta"><span className={`task-state ${task.vencida ? 'overdue' : ''}`}>{stateNames[task.estado]}</span>
-          <span>{task.prioridad.toLowerCase()} · {task.responsable.nombre}</span></div>
-        <div className="detail-grid">
-          <div><span>Fecha límite</span><strong>{displayDate(task.fechaLimite)}{task.horaLimite ? ` · ${task.horaLimite.slice(0, 5)}` : ''}</strong></div>
-          <div><span>Cliente</span><strong>{task.cliente?.razonSocial || 'Sin cliente'}</strong></div>
-        </div>
-        {task.descripcion && <><h3>Descripción</h3><p className="detail-notes">{task.descripcion}</p></>}
-        {task.resultado && <><h3>Resultado</h3><p className="detail-notes">{resultNames[task.resultado] || task.resultado}{task.notasResultado ? ` · ${task.notasResultado}` : ''}</p></>}
-        {open && task.puedeGestionar && <div className="task-actions">
-          {task.estado !== 'EN_CURSO' && <Boton variante="secundario" disabled={busy} onClick={() => onUpdate('state', { estado: 'EN_CURSO', version: task.version })}>Iniciar</Boton>}
-          {task.estado !== 'EN_ESPERA' && <Boton variante="secundario" disabled={busy} onClick={() => onUpdate('state', { estado: 'EN_ESPERA', version: task.version })}>En espera</Boton>}
-          <Boton variante="primario" onClick={() => setAction('complete')}>Completar</Boton>
-          <Boton variante="texto" onClick={() => setAction('reschedule')}>Reprogramar</Boton>
-          <Boton variante="texto" onClick={() => setAction('cancel')}>Cancelar seguimiento</Boton>
+          <span>Prioridad {task.prioridad.toLowerCase()}</span><span aria-hidden>·</span><span>{task.responsable.nombre}</span>
+          {task.origen === 'AUTOMATIZACION' && <><span aria-hidden>·</span><span>Creado automáticamente</span></>}</div>
+        <dl className="detail-grid">
+          <div><dt>Fecha límite</dt><dd>{displayDate(task.fechaLimite)}{task.horaLimite ? ` · ${task.horaLimite.slice(0, 5)}` : ''}</dd></div>
+          <div><dt>Cliente</dt><dd>{task.cliente?.razonSocial || 'Sin cliente'}</dd></div>
+        </dl>
+        {task.descripcion && <section className="tarea-seccion"><h3>Descripción</h3><p className="detail-notes">{fechasLegibles(task.descripcion)}</p></section>}
+        {task.resultado && <section className="tarea-seccion"><h3>Resultado</h3><p className="detail-notes">{resultNames[task.resultado] || task.resultado}{task.notasResultado ? ` · ${task.notasResultado}` : ''}</p></section>}
+        {/* Lo que se hace con el seguimiento: avanzar a la izquierda (Completar primero); cambiar el plan, a la derecha y en texto */}
+        {open && task.puedeGestionar && !action && <div className="tarea-acciones">
+          <div className="tarea-acciones-avance">
+            <Boton variante="primario" onClick={() => setAction('complete')}>Completar</Boton>
+            {task.estado !== 'EN_CURSO' && <Boton variante="secundario" disabled={busy} onClick={() => onUpdate('state', { estado: 'EN_CURSO', version: task.version })}>Empezar</Boton>}
+            {task.estado !== 'EN_ESPERA' && <Boton variante="secundario" disabled={busy} onClick={() => onUpdate('state', { estado: 'EN_ESPERA', version: task.version })}>Poner en espera</Boton>}
+          </div>
+          <div className="tarea-acciones-plan">
+            <Boton variante="texto" onClick={() => setAction('reschedule')}>Reprogramar</Boton>
+            <Boton variante="texto" className="danger" onClick={() => setAction('cancel')}>Cancelar seguimiento</Boton>
+          </div>
         </div>}
         {action && <form className="task-action-form" onSubmit={submit}>
           <h3>{action === 'complete' ? 'Completar seguimiento' : action === 'reschedule' ? 'Reprogramar seguimiento' : 'Cancelar seguimiento'}</h3>
@@ -132,11 +146,13 @@ function TaskDetailPanel({ task, onClose, onUpdate, busy, error }: {
             <Boton type="submit" variante="primario" disabled={busy}>{busy ? 'Guardando…' : 'Confirmar'}</Boton></div>
         </form>}
         {!action && error && <p className="form-error" role="alert">{error}</p>}
-        <h3>Historial</h3>
-        {task.historial.length ? task.historial.map((item, index) => <div className="detail-item" key={index}>
-          <strong>{item.evento.replaceAll('_', ' ').toLowerCase()}</strong>
-          <span>{item.actor?.nombre || 'Sistema'} · {new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(item.ocurridoEn))}{item.motivo ? ` · ${item.motivo}` : ''}</span>
-        </div>) : <p className="detail-empty">Sin cambios registrados.</p>}
+        <section className="tarea-seccion"><h3>Historial</h3>
+          {task.historial.length ? <ol className="tarea-historial">{task.historial.map((item, index) => <li key={index}>
+            <strong>{EVENTOS[item.evento] ?? item.evento}</strong>
+            <span>{item.actor?.nombre || 'Sistema'} · {new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(item.ocurridoEn))}</span>
+            {item.motivo && <span className="tarea-historial-motivo">{item.motivo}</span>}
+          </li>)}</ol> : <p className="detail-empty">Sin cambios registrados.</p>}
+        </section>
       </div>
     </section>
   </div>;

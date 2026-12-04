@@ -3,6 +3,12 @@
 .correos { display: flex; flex-direction: column; height: 100%; padding-bottom: var(--e6); }
 .correos .page-heading { flex: none; margin-bottom: var(--e4); }
 .correos .page-heading p strong { color: var(--texto); font-weight: var(--peso-titulo); }
+/* «buzones revisados hace 1 min» con su botón de revisar al lado: la acción vive junto al dato que actualiza */
+.correos .page-heading p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--e1); }
+.correos-revisar { width: 28px; height: 28px; margin-left: var(--e1); }
+.correos-revisar.girando svg { animation: correos-girar 0.9s linear infinite; }
+@keyframes correos-girar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .correos-revisar.girando svg { animation: none; } }
 .correos-ia-motivo { flex: none; flex-wrap: nowrap; align-items: flex-start; margin: calc(var(--e2) * -1) 0 var(--e3); }
 .correos-ia-motivo svg { flex: none; margin-top: 2px; }
 .correos-avisos:empty { display: none; }
@@ -12,16 +18,25 @@
 .correos .notice { flex: none; }
 
 .correos-panel { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 520px; container: correos / inline-size; }
-.correos-filtros { flex: none; align-items: center; }
-.correos-filtros .campo { min-width: 0; max-width: 100%; }
+.correos-filtros { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e2) var(--e3); }
 .correos-filtros .segmentado { overflow-x: auto; scrollbar-width: thin; }
 .correos-filtros .segmentado-opcion span { min-height: 34px; padding: 0 var(--e2); white-space: nowrap; }
-.correos-filtros .search-field { flex: 1 1 180px; }
-.correos-tipo-filtro select { width: auto; min-width: 9.5rem; }
-.correos-mas { flex: none; padding: var(--e1) var(--e3); border-bottom: 1px solid var(--borde); background: var(--superficie-2); }
-.correos-mas .desplegable { border: 0; background: transparent; }
-.correos-mas .desplegable > summary { min-height: 32px; font-size: var(--tam-sm); }
-.correos-mas .desplegable-cuerpo { border-top: 0; padding: var(--e1) var(--e3) var(--e3); }
+.correos-filtros-derecha { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--e2); flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+.correos-filtros-derecha .search-field { flex: 1 1 9rem; min-width: 9rem; max-width: 18rem; }
+/* Si no cabe todo en una fila, las vistas arriba y los filtros en la fila de abajo, completa (nunca un buscador suelto) */
+@container correos (max-width: 1180px) {
+  .correos-filtros-derecha { flex-basis: 100%; justify-content: flex-start; flex-wrap: wrap; }
+  .correos-filtros-derecha .search-field { max-width: none; }
+}
+/* Filtro con su nombre delante («Buzón Todos»): así no hay tres «Todos» sueltos */
+.correos-filtro { display: inline-flex; align-items: center; gap: var(--e2); min-height: 36px; padding-left: var(--e3); border: 1px solid var(--borde); border-radius: var(--radio-sm); background: var(--superficie); }
+.correos-filtro > span { color: var(--texto-3); font-size: var(--tam-sm); font-weight: var(--peso-fuerte); }
+.correos-filtro select { width: auto; min-width: 0; max-width: 11rem; min-height: 34px; border: 0; background-color: transparent; padding-left: 0; font-weight: var(--peso-fuerte); }
+.correos-filtro:focus-within { outline: 2px solid var(--foco); outline-offset: 1px; }
+.correos-filtro select:focus-visible { outline: none; }
+.correos-fechas-boton.activo { border-color: var(--accion); color: var(--enlace); background: var(--accion-suave); }
+.correos-fechas { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--e2) var(--e4); padding: var(--e2) var(--e4) var(--e3); border-bottom: 1px solid var(--borde); background: var(--superficie-2); }
+.correos-fechas .campo { width: 11rem; }
 .correos-publicidad { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e2) var(--e4); padding: var(--e3) var(--e4); border-bottom: 1px solid var(--borde); background: var(--superficie-2); font-size: var(--tam-sm); color: var(--texto-2); }
 .correos-confirmar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e3); color: var(--texto); font-weight: var(--peso-fuerte); }
 .correos-privacidad { align-items: flex-start; }
@@ -38,13 +53,15 @@
 .correos-lectura > .empty-state, .correos-lectura > .notice, .correos-lectura > .skeleton-rows { margin: var(--e5); }
 
 /* Fila de la lista: una columna acotada, para que la hora y la etiqueta de cuenta nunca se recorten con un asunto largo */
-.correo-fila { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; width: 100%; padding: var(--e2) var(--e4); border: 0; border-bottom: 1px solid var(--borde-suave); background: transparent; color: var(--texto); text-align: left; cursor: pointer; }
+.correo-fila { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: var(--e3) var(--e4); border: 0; border-bottom: 1px solid var(--borde-suave); background: transparent; color: var(--texto); text-align: left; cursor: pointer; }
 .correo-fila > * { min-width: 0; }
 .correo-fila:hover { background: var(--superficie-2); }
 .correo-fila[aria-selected="true"] { background: var(--accion-suave); box-shadow: inset 0 0 0 1px var(--accion); }
 .correo-fila:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
 .correo-fila-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: var(--e3); min-width: 0; }
-.correo-remitente, .correo-asunto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.correo-remitente, .correo-asunto, .correo-extracto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.correo-fila .correo-extracto { font-size: var(--tam-sm); color: var(--texto-2); }
+.correo-fila-pie:empty { display: none; }
 .correo-remitente { flex: 1; font-size: var(--tam-md); }
 .correo-asunto { font-size: var(--tam-sm); }
 .correo-fila.nuevo .correo-remitente, .correo-fila.nuevo .correo-asunto-titulo { font-weight: var(--peso-titulo); }
@@ -56,39 +73,59 @@
 .correo-tipo svg { color: var(--texto-3); flex: none; }
 .correo-tipo.tipo-reclamo { background: var(--mal-suave); color: var(--mal); }
 .correo-tipo.tipo-reclamo svg { color: inherit; }
+.correo-tipo.tipo-apelacion { background: var(--alerta-suave); color: var(--alerta); }
+.correo-tipo.tipo-apelacion svg, .correo-tipo.tipo-sospechoso svg { color: inherit; }
+/* Sospechoso: el único no deseado con tinta, para que nadie lo abra confiado */
+.correo-tipo.tipo-sospechoso { background: var(--mal-suave); color: var(--mal); }
 .status-dot.correo-nuevo { background: var(--accion); }
 .status-dot.correo-en_curso { background: var(--alerta); }
 .status-dot.correo-atendido { background: var(--ok); }
 .status-dot.correo-descartado { background: var(--neutro); }
 .correo-adjunto { display: inline-flex; align-items: center; gap: 3px; }
 .correo-borrador { color: var(--alerta); font-weight: var(--peso-fuerte); }
-.correo-cuenta { margin-left: auto; color: var(--texto-3); }
+.correo-fila-donde { display: inline-flex; align-items: baseline; gap: var(--e2); flex: none; }
+.correo-cuenta { color: var(--texto-3); font-size: var(--tam-xs); }
+.correo-cuenta::after { content: "·"; margin-left: var(--e2); }
 
 /* Lectura */
 .correo-lectura-cuerpo { display: grid; gap: var(--e4); padding: 0 var(--e5) var(--e5); align-content: start; }
-.correo-lectura-cuerpo h3 { display: flex; align-items: center; gap: var(--e2); margin-bottom: var(--e2); }
-.correo-cabecera { padding-top: var(--e5); }
+.correo-lectura-cuerpo h3 { display: flex; align-items: center; gap: var(--e2); margin-bottom: var(--e2); font-size: var(--tam-md); text-transform: none; letter-spacing: 0; color: var(--texto); }
+.correo-cabecera { display: grid; gap: var(--e3); padding-top: var(--e5); }
 .correo-cabecera h2 { font-size: var(--tam-xl); line-height: 1.3; overflow-wrap: anywhere; }
-.correo-de { margin: var(--e1) 0 0; font-size: var(--tam-sm); overflow-wrap: anywhere; }
+/* Quién escribe: círculo con iniciales, nombre y correo, y debajo cuándo y a qué buzón llegó; el original a la derecha */
+.correo-remite { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--e3); }
+.correo-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accion-suave); color: var(--enlace); font-size: var(--tam-sm); font-weight: var(--peso-titulo); }
+.correo-remite-datos p { margin: 0; overflow-wrap: anywhere; }
+.correo-remite-datos strong { color: var(--texto); }
+.correo-meta { font-size: var(--tam-sm); color: var(--texto-2); }
 .correo-direccion { color: var(--texto-2); }
-/* Las acciones se quedan arriba mientras se lee un correo largo */
+/* Las acciones se quedan arriba mientras se lee un correo largo; la IA, aparte, a la derecha */
 .correo-acciones { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); margin: 0 calc(var(--e5) * -1); padding: var(--e2) var(--e5); background: var(--superficie); border-bottom: 1px solid var(--borde-suave); }
-.correo-clasificacion { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--e3) var(--e4); }
-.correo-clasificacion > .campo { flex: 1 1 11rem; min-width: 0; }
-.correo-clasificacion > .campo:nth-child(2) { flex: 2 1 18rem; }
-.correo-clasificacion .segmentado { overflow-x: auto; scrollbar-width: thin; }
-.correo-clasificacion .segmentado-boton { padding: 0 var(--e2); white-space: nowrap; }
-.correo-tipo-fila { display: flex; align-items: center; gap: var(--e2); }
-.correo-tipo-fila select { min-width: 0; }
-.correo-cliente-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e2); min-height: 36px; }
+.correo-accion-ia { margin-left: auto; }
+/* La ficha: tipo, estado y cliente en una sola franja tranquila */
+.correo-ficha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e5); padding: var(--e2) var(--e3); border-radius: var(--radio-sm); background: var(--superficie-2); }
+.correo-ficha-campo { display: inline-flex; align-items: center; gap: var(--e2); min-width: 0; font-size: var(--tam-sm); }
+.correo-ficha-campo > span:first-child { color: var(--texto-3); font-weight: var(--peso-fuerte); }
+.correo-ficha-campo select { width: auto; min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: var(--tam-sm); font-weight: var(--peso-fuerte); }
+.correo-cliente-fila { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e2); }
 .correo-cliente-fila > svg { color: var(--texto-3); }
+.correo-motivo { margin: calc(var(--e2) * -1) 0 0; padding: 0 var(--e3); font-size: var(--tam-sm); color: var(--texto-3); }
 .correo-para { min-height: 38px; display: flex; align-items: center; color: var(--texto-2); overflow-wrap: anywhere; }
 .correo-aviso-ia { display: flex; align-items: flex-start; gap: var(--e2); padding: var(--e2) var(--e3); border-radius: var(--radio-sm); background: var(--accion-suave); color: var(--texto); font-size: var(--tam-sm); }
 .correo-aviso-ia svg { flex: none; margin-top: 2px; color: var(--accion); }
 .correo-resumen-zona:empty { display: none; }
 .correo-resumen { display: grid; gap: var(--e2); padding: var(--e3) var(--e4); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie-2); font-size: var(--tam-md); }
 .correo-resumen ul { margin: 0; padding-left: 1.2em; }
-.correo-texto { max-width: 72ch; padding: var(--e4); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); color: var(--texto); font-size: var(--tam-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* El texto del correo: sin caja, a medida de lectura; reenvíos y citas, en un tono más bajo */
+.correo-texto { max-width: 72ch; color: var(--texto); font-size: var(--tam-md); line-height: 1.65; overflow-wrap: anywhere; }
+.correo-texto p { margin: 0 0 1em; white-space: pre-wrap; }
+.correo-texto > :last-child { margin-bottom: 0; }
+.correo-reenvio { display: grid; gap: 2px; margin: 0 0 1em; padding: var(--e2) var(--e3); border-radius: var(--radio-sm); background: var(--superficie-2); font-size: var(--tam-sm); line-height: 1.5; }
+.correo-reenvio > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--e2); }
+.correo-reenvio dt { color: var(--texto-3); font-weight: var(--peso-fuerte); }
+.correo-reenvio dd { margin: 0; color: var(--texto-2); }
+.correo-texto blockquote { margin: 0 0 1em; padding: var(--e2) var(--e3); border-radius: var(--radio-sm); background: var(--superficie-2); color: var(--texto-2); font-size: var(--tam-sm); white-space: pre-wrap; }
+.correo-sin-texto { color: var(--texto-2); }
 .correo-adjuntos, .correo-hilo { display: grid; gap: var(--e1); margin: 0 0 var(--e2); padding: 0; list-style: none; }
 .correo-adjuntos li, .correo-hilo li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e3); }
 .correo-adjuntos a { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }
@@ -107,7 +144,7 @@
   .correos-cuerpo { grid-template-columns: minmax(0, 1fr); }
   .correos-lista { border-right: 0; }
   .correos-cuerpo:not(.con-lectura) .correos-lectura, .correos-cuerpo.con-lectura .correos-lista { display: none; }
-  .correos-filtros:has(~ .correos-cuerpo.con-lectura), .correos-mas:has(~ .correos-cuerpo.con-lectura), .correos-publicidad:has(~ .correos-cuerpo.con-lectura) { display: none; }
+  .correos-filtros:has(~ .correos-cuerpo.con-lectura), .correos-fechas:has(~ .correos-cuerpo.con-lectura), .correos-publicidad:has(~ .correos-cuerpo.con-lectura) { display: none; }
   .solo-movil { display: inline-flex; }
 }
 
@@ -120,4 +157,18 @@
   .correos.leyendo .page-heading, .correos.leyendo .correos-ia-motivo { display: none; }
   .correo-lectura-cuerpo { padding: 0 var(--e4) var(--e4); }
   .correo-acciones { margin: 0 calc(var(--e4) * -1); padding: var(--e2) var(--e4); }
+}
+
+/* Panel angosto (celular): filtros en dos filas parejas y la ficha del correo como etiqueta | control */
+@container correos (max-width: 600px) {
+  .correos-filtros-derecha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--e2); }
+  .correos-filtro { min-width: 0; }
+  .correos-filtro select { flex: 1; max-width: none; }
+  .correos-filtros-derecha .correos-fechas-boton { grid-column: 1; }
+  .correos-filtros-derecha .search-field { grid-column: 2; min-width: 0; }
+  .correo-ficha { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--e2) var(--e3); }
+  .correo-ficha-campo { display: contents; }
+  .correo-ficha-campo > span:first-child { align-self: center; }
+  .correo-ficha-campo select { justify-self: start; max-width: 100%; }
+  .correo-ficha .correo-cliente-fila, .correo-ficha .correo-cliente > button { justify-self: start; }
 }

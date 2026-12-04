@@ -8,13 +8,16 @@ export const TIPOS: Record<MailType, { etiqueta: string; icono: LucideIcon }> = 
   AUDITORIA: { etiqueta: 'Auditoría', icono: Icono.correoAuditoria },
   CERTIFICADO: { etiqueta: 'Certificado', icono: Icono.certificadoEmpresarial },
   RECLAMO: { etiqueta: 'Reclamo', icono: Icono.correoReclamo },
+  APELACION: { etiqueta: 'Apelación', icono: Icono.correoApelacion },
   PUBLICIDAD: { etiqueta: 'Publicidad', icono: Icono.correoPublicidad },
+  REBOTE: { etiqueta: 'No entregado', icono: Icono.correoRebote },
+  SOSPECHOSO: { etiqueta: 'Sospechoso', icono: Icono.correoSospechoso },
   OTRO: { etiqueta: 'Otro', icono: Icono.correo },
 };
 /** «Nuevo» quiere decir «sin tratar»: nadie lo ha tomado ni respondido. No es «no leído»: abrirlo no cambia su estado */
 export const ESTADOS: Record<MailState, string> = { NUEVO: 'Nuevo', EN_CURSO: 'En curso', ATENDIDO: 'Atendido', DESCARTADO: 'Descartado' };
 
-const CUENTAS: Record<string, string> = { administracion: 'Administración', comercial: 'Comercial', gmail: 'Gmail' };
+const CUENTAS: Record<string, string> = { administracion: 'Administración', comercial: 'Comercial', quejas: 'Quejas', apelaciones: 'Apelaciones', gmail: 'Gmail' };
 export const nombreCuenta = (id: string) => CUENTAS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 export const quienEscribe = (m: Pick<MailSummary, 'remitenteNombre' | 'remitenteCorreo'>) => m.remitenteNombre?.trim() || m.remitenteCorreo;
 

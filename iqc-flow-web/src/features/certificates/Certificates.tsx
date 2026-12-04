@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  BadgeCheck, CalendarClock, CalendarX2, Check, ChevronRight, Copy, Download, ExternalLink, FileSpreadsheet, FileText, FilterX, Plus, QrCode, Upload,
+  BadgeCheck, CalendarClock, CalendarX2, Check, ChevronRight, Copy, Download, ExternalLink, FileSpreadsheet, FileText, FilterX, Plus, QrCode, Trash2, Upload,
 } from 'lucide-react';
 import { Icono } from '../../lib/iconos';
 import { FilaCifras, TarjetaCifra } from '../../components/cifras/TarjetaCifra';
@@ -17,9 +17,22 @@ import { RegistrarCertificados } from './RegistrarCertificados';
 import { ErrorCampo, Obligatorio, enfocarPrimerError, vacio } from '../../components/ui/Validacion';
 import { Boton } from '../../components/ui/Boton';
 
+/** A qué estado se puede pasar a mano desde cada uno (lo mismo que permite la API) y cómo se dice la acción */
+const CAMBIOS_DE_ESTADO: Partial<Record<CertificateState, CertificateState[]>> = {
+  EMITIDO: ['SUSPENDIDO', 'RETIRADO'], SUSPENDIDO: ['EMITIDO', 'RETIRADO'], RETIRADO: ['EMITIDO'],
+};
+const ACCION_DE_ESTADO: Partial<Record<CertificateState, string>> = {
+  SUSPENDIDO: 'Suspendido', RETIRADO: 'Anulado', EMITIDO: 'Emitido (vigente otra vez)',
+};
+/** Estados que se pueden filtrar, en el orden en que se ofrecen */
+const ESTADOS_FILTRO: CertificateState[] = ['EMITIDO', 'SUSPENDIDO', 'RETIRADO', 'CANCELADO', 'REEMPLAZADO', 'BORRADOR'];
+const estadosPlural: Partial<Record<CertificateState, string>> = {
+  EMITIDO: 'Emitidos', SUSPENDIDO: 'Suspendidos', RETIRADO: 'Anulados', CANCELADO: 'Cancelados', REEMPLAZADO: 'Reemplazados', BORRADOR: 'Borradores',
+};
 const stateNames: Record<CertificateState, string> = {
   BORRADOR: 'Borrador', REVISADO: 'Revisado', EMITIDO: 'Emitido', SUSPENDIDO: 'Suspendido',
-  RETIRADO: 'Retirado', CANCELADO: 'Anulado', REEMPLAZADO: 'Reemplazado',
+  // RETIRADO se llama «Anulado», como en el sistema anterior; CANCELADO es la cancelación voluntaria del cliente
+  RETIRADO: 'Anulado', CANCELADO: 'Cancelado', REEMPLAZADO: 'Reemplazado',
 };
 const validityNames: Record<Validity, string> = { VIGENTE: 'Vigente', POR_VENCER: 'Por vencer', VENCIDO: 'Vencido', SIN_FECHA: 'Sin fecha' };
 const serviceNames: Record<string, string> = { CERTIFICACION_INICIAL: 'Certificación inicial', RECERTIFICACION: 'Recertificación', AMPLIACION: 'Ampliación' };
@@ -48,7 +61,9 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
   const [versions, setVersions] = useState<PdfVersion[]>([]), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [file, setFile] = useState<File | null>(null), [pdfReason, setPdfReason] = useState('');
   const [brand, setBrand] = useState(inicial?.marcaManual ? inicial.paisMarca : ''), [brandReason, setBrandReason] = useState(''), [busy, setBusy] = useState(false);
+  const [nuevoEstado, setNuevoEstado] = useState<CertificateState | ''>(''), [motivoEstado, setMotivoEstado] = useState(''), [intentoEstado, setIntentoEstado] = useState(false);
   const [intentoMarca, setIntentoMarca] = useState(false), elegirVersion = useRef<HTMLInputElement>(null);
+  const [eliminando, setEliminando] = useState(false), [motivoEliminar, setMotivoEliminar] = useState(''), [intentoEliminar, setIntentoEliminar] = useState(false);
   const [seed, setSeed] = useState(0), [copied, setCopied] = useState(false);
   /** Versión del PDF en la vista previa (por defecto la vigente) */
   const [versionVista, setVersionVista] = useState<number | null>(null);
@@ -78,6 +93,25 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
       await api.generateCertificatePdf(cert.id);
       setFile(null); setVersionVista(null); setNotice('PDF generado con la plantilla. La consulta pública lo mostrará en menos de un minuto.'); setSeed(n => n + 1); onChanged();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  async function changeState(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setIntentoEstado(true);
+    if (!cert || !nuevoEstado) return;
+    if (vacio(motivoEstado)) { enfocarPrimerError(event.currentTarget); return; }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await api.setCertificateState(cert.id, { estado: nuevoEstado, motivo: motivoEstado.trim(), version: cert.version });
+      setNuevoEstado(''); setMotivoEstado(''); setIntentoEstado(false);
+      setNotice(`Estado cambiado a «${stateNames[nuevoEstado]}». La consulta pública lo mostrará en menos de un minuto.`); setSeed(n => n + 1); onChanged();
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  async function eliminar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setIntentoEliminar(true);
+    if (!cert) return;
+    if (vacio(motivoEliminar)) { enfocarPrimerError(event.currentTarget); return; }
+    setBusy(true); setError(''); setNotice('');
+    try { await api.deleteCertificate(cert.id, { motivo: motivoEliminar.trim(), version: cert.version }); onChanged(); onClose(); }
+    catch (e) { setError(errorText(e)); setBusy(false); }
   }
   async function changeBrand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setIntentoMarca(true);
@@ -141,7 +175,7 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
       {cert.alcance && <Alcance texto={cert.alcance} />}
 
       <section className="ficha-seccion"><h3>Documento PDF</h3>
-        {!versions.length && <p className="muted">{cert.urlDocumentoLegado ? 'PDF importado de la plataforma anterior (a la derecha). Si subes una versión nueva, quedará guardado en IQC Flow.' : 'Sin PDF. La consulta pública muestra los datos sin documento.'}</p>}
+        {!versions.length && <p className="muted">{cert.urlDocumentoLegado ? 'PDF importado de la plataforma anterior (a la derecha). Si subes una versión nueva, quedará guardado en IQC Core.' : 'Sin PDF. La consulta pública muestra los datos sin documento.'}</p>}
         {versions.length > 0 && <ol className="version-list">{versions.map(v => { const viendo = !file && vistaVersion?.numero === v.numero;
           return <li key={v.numero} className={viendo ? 'viendo' : undefined}>
             <button type="button" className="version-ver" aria-pressed={viendo} onClick={() => { setFile(null); setVersionVista(v.numero); }}>
@@ -174,7 +208,31 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
             <ErrorCampo mensaje={intentoMarca && vacio(brandReason) ? 'Escribe el motivo: queda en la bitácora.' : undefined} /></label>
           <Boton type="submit" variante="secundario" disabled={busy || (brand || null) === (cert.marcaManual ? cert.paisMarca : null)}>Cambiar marca</Boton>
         </form>
-        <p className="field-help">Suspender, levantar o retirar se hace desde el expediente, con su decisión y control de imparcialidad.</p>
+      </section>}
+
+      {canManage && CAMBIOS_DE_ESTADO[cert.estado] && <section className="ficha-seccion"><h3>Estado del certificado</h3>
+        <form className="form-ficha" onSubmit={changeState} noValidate>
+          <label>Pasar a<select value={nuevoEstado} onChange={e => setNuevoEstado(e.target.value as CertificateState | '')}>
+            <option value="">Sigue {stateNames[cert.estado].toLowerCase()}</option>
+            {CAMBIOS_DE_ESTADO[cert.estado]!.map(e => <option key={e} value={e}>{ACCION_DE_ESTADO[e]}</option>)}</select></label>
+          <label>Motivo<Obligatorio /><input required aria-invalid={intentoEstado && vacio(motivoEstado)} maxLength={500} value={motivoEstado} onChange={e => setMotivoEstado(e.target.value)} placeholder="Queda en la bitácora" />
+            <ErrorCampo mensaje={intentoEstado && vacio(motivoEstado) ? 'Escribe el motivo: queda en la bitácora.' : undefined} /></label>
+          <Boton type="submit" variante="secundario" disabled={busy || !nuevoEstado}>Cambiar estado</Boton>
+        </form>
+        <p className="field-help">Para correcciones y casos puntuales. Las decisiones de certificación con su control de imparcialidad se registran en el expediente.</p>
+      </section>}
+
+      {canManage && <section className="ficha-seccion">
+        {!eliminando
+          ? <Boton variante="peligro" icono={Trash2} disabled={busy} onClick={() => { setEliminando(true); setIntentoEliminar(false); setMotivoEliminar(''); }}>Eliminar certificado</Boton>
+          : <form className="task-action-form" onSubmit={eliminar} noValidate role="alert">
+            <h3>¿Eliminar {cert.codigo}?</h3>
+            <p>Desaparece del panel y de la consulta pública, con sus PDF y sus QR, y el código queda libre para registrarlo bien. Si se registró solo (importado o por registro directo), su expediente y sus vigilancias pendientes se van con él. No se puede deshacer: queda en la bitácora y se avisa a MASTER.</p>
+            <label>Motivo<Obligatorio /><input required autoFocus aria-invalid={intentoEliminar && vacio(motivoEliminar)} maxLength={500} value={motivoEliminar} onChange={e => setMotivoEliminar(e.target.value)} placeholder="Ej.: código mal escrito" />
+              <ErrorCampo mensaje={intentoEliminar && vacio(motivoEliminar) ? 'Escribe el motivo: queda en la bitácora.' : undefined} /></label>
+            <div className="form-actions"><Boton type="button" variante="secundario" onClick={() => setEliminando(false)}>Volver</Boton>
+              <Boton type="submit" variante="peligro" cargando={busy}>Sí, eliminar</Boton></div>
+          </form>}
       </section>}
     </div>}
   </Drawer>;
@@ -184,9 +242,20 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
   const [text, setText] = useState(''), [debounced, setDebounced] = useState('');
   const [scheme, setScheme] = useState(''), [standard, setStandard] = useState(''), [country, setCountry] = useState(initialCountry);
   const [state, setState] = useState(initialValidity ? 'EMITIDO' : ''), [validity, setValidity] = useState(initialValidity), [page, setPage] = useState(0);
+  // Orden del listado: por defecto lo último que se registró arriba
+  const [orden, setOrden] = useState<'RECIENTES' | 'EMISION' | 'VENCIMIENTO'>('RECIENTES');
+  // Cuántos hay en cada estado: el filtro solo ofrece los que tienen certificados (no Borrador, Reemplazado… si no hay ninguno)
+  const [porEstado, setPorEstado] = useState<Partial<Record<CertificateState, number>>>({});
   const [data, setData] = useState<Page<Certificate> | null>(null), [error, setError] = useState(''), [refresh, setRefresh] = useState(0);
   const [schemes, setSchemes] = useState<Scheme[]>([]), [standards, setStandards] = useState<Standard[]>([]), [brands, setBrands] = useState<Brand[]>([]);
   const [counts, setCounts] = useState<Record<string, number> | null>(null), [tools, setTools] = useState<Tools | null>(null);
+  // (va después de declarar «refresh»: usarlo antes rompe la pantalla)
+  useEffect(() => {
+    let activo = true;
+    Promise.all(ESTADOS_FILTRO.map(e => api.certificates(new URLSearchParams({ estado: e, tamano: '1' })).then(r => [e, r.totalElementos] as const).catch(() => [e, 0] as const)))
+      .then(lista => { if (activo) setPorEstado(Object.fromEntries(lista)); });
+    return () => { activo = false; };
+  }, [refresh]);
   const [open, setOpen] = useState<string | null>(null), [registering, setRegistering] = useState(false);
   useEffect(() => {
     api.schemes().then(setSchemes).catch(() => {}); api.standards().then(setStandards).catch(() => {}); api.brands().then(setBrands).catch(() => {}); api.tools().then(setTools).catch(() => {});
@@ -200,8 +269,9 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
     if (country) q.set('pais', country);
     if (state) q.set('estado', state);
     if (validity) q.set('vigencia', validity);
+    if (orden !== 'RECIENTES') q.set('orden', orden);
     return q;
-  }, [debounced, scheme, standard, country, state, validity]);
+  }, [debounced, scheme, standard, country, state, validity, orden]);
   useEffect(() => {
     let active = true;
     const q = new URLSearchParams(query); q.set('pagina', String(page)); q.set('tamano', '25');
@@ -244,7 +314,10 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
         <select aria-label="Esquema" value={scheme} onChange={e => reset(() => setScheme(e.target.value))}><option value="">Esquema</option>{schemes.map(s => <option key={s.codigo} value={s.codigo}>{s.nombre}</option>)}</select>
         <select aria-label="Norma" value={standard} onChange={e => reset(() => setStandard(e.target.value))}><option value="">Norma</option>{standards.map(s => <option key={s.codigo} value={s.codigo}>{s.nombreCorto}</option>)}</select>
         <select aria-label="Marca" value={country} onChange={e => reset(() => setCountry(e.target.value))}><option value="">Marca</option>{brands.map(b => <option key={b.codigoPais} value={b.codigoPais}>{b.nombre}</option>)}</select>
-        <select aria-label="Estado" value={state} onChange={e => reset(() => setState(e.target.value))}><option value="">Estado</option>{(['EMITIDO', 'SUSPENDIDO', 'RETIRADO', 'CANCELADO', 'REEMPLAZADO', 'BORRADOR'] as CertificateState[]).map(s => <option key={s} value={s}>{stateNames[s]}</option>)}</select>
+        <select aria-label="Estado" value={state} onChange={e => reset(() => setState(e.target.value))}><option value="">Estado</option>
+          {ESTADOS_FILTRO.filter(s => (porEstado[s] ?? 0) > 0 || s === state).map(s => <option key={s} value={s}>{estadosPlural[s]}{porEstado[s] != null ? ` (${porEstado[s]})` : ''}</option>)}</select>
+        <label className="orden-listado"><span>Ordenar por</span><select value={orden} onChange={e => reset(() => setOrden(e.target.value as typeof orden))}>
+          <option value="RECIENTES">Recién registrados</option><option value="EMISION">Fecha de emisión</option><option value="VENCIMIENTO">Fecha de vencimiento</option></select></label>
         {filtered && <Boton variante="texto" onClick={clear}><FilterX size={14} aria-hidden /> Limpiar</Boton>}
       </div>
       {error && <div className="notice" role="alert">{error} <Boton variante="texto" onClick={() => setRefresh(n => n + 1)}>Reintentar</Boton></div>}

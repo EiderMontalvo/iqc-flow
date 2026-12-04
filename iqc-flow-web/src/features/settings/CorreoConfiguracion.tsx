@@ -8,7 +8,7 @@ import { nombreCuenta } from '../correos/etiquetas';
 
 
 /**
- * Cuentas de correo con las que IQC Flow envía. Cada cuenta y su contraseña las define quien administra el servidor (variables
+ * Cuentas de correo con las que IQC Core envía. Cada cuenta y su contraseña las define quien administra el servidor (variables
  * IQC_CORREO_CUENTAS_<NOMBRE>_USUARIO y _CLAVE): aquí solo se ve cuáles hay y si están listas, sin contraseñas, y se manda una
  * prueba con la que se elija para comprobarla.
  */
@@ -50,7 +50,7 @@ export function CorreoConfiguracion() {
     </form>
     <div className="config-bloque">
       <h3>Clasificación de los correos recibidos</h3>
-      <p className="field-help">Cada correo que llega se clasifica solo (cotización, pago, auditoría, certificado, reclamo, publicidad u otro) según reglas. Si se ajustan las reglas, aquí se aplican de nuevo a los correos ya guardados. Los que cambiaste a mano no se tocan, y IQC Flow solo lee los buzones: no borra, mueve ni marca nada en el servidor.</p>
+      <p className="field-help">Cada correo que llega se clasifica solo (cotización, pago, auditoría, certificado, reclamo, publicidad u otro) según reglas. Si se ajustan las reglas, aquí se aplican de nuevo a los correos ya guardados. Los que cambiaste a mano no se tocan, y IQC Core solo lee los buzones: no borra, mueve ni marca nada en el servidor.</p>
       <div><Boton type="button" variante="secundario" icono={RefreshCw} cargando={clasificando} onClick={reclasificar}>Volver a clasificar los correos</Boton></div>
       {clasificado && <p className="form-success" role="status"><CheckCircle2 size={16} aria-hidden /> {clasificado}</p>}
       {errorClasificar && <p className="form-error" role="alert">{errorClasificar}</p>}
