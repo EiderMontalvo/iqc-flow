@@ -19,7 +19,9 @@ export function Dato({ titulo, children, ancho, codigo }: Props) {
 const LARGO_MAXIMO = 420;
 
 /** Textos de varios párrafos (alcance, descripción): recortados a 4 líneas para que el veredicto y el PDF no queden lejos */
-export function TextoLargo({ texto, etiqueta }: { texto: string; etiqueta: string }) {
+export function TextoLargo({ texto: original, etiqueta }: { texto: string; etiqueta: string }) {
+  // Los alcances copiados de PDF traen ligaduras («ﬁ», «ﬂ») que la fuente no dibuja: NFKC las vuelve letras normales
+  const texto = original.normalize('NFKC');
   const largo = texto.length > LARGO_MAXIMO, [abierto, setAbierto] = useState(false), id = useId();
   return <>
     <span id={id} className={largo && !abierto ? 'alcance recortado' : 'alcance'}>{texto}</span>

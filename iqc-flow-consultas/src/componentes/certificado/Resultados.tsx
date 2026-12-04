@@ -6,7 +6,7 @@ import { Dato, TextoLargo } from './Dato';
 import { Hoja } from './Hoja';
 
 /** Certificado de sistema de gestión: el veredicto se apoya en la fecha de expiración */
-function HojaEmpresarial({ c, consultadoEn }: { c: Empresarial; consultadoEn: Date }) {
+export function HojaEmpresarial({ c, consultadoEn }: { c: Empresarial; consultadoEn: Date }) {
   return <Hoja tipo="Certificado de sistema de gestión" titular={c.titular} codigo={c.codigo} estado={c.situacion} marca={c.marca}
     linea={situacion(c.situacion).linea(fecha(c.fechaExpiracion))} consultadoEn={consultadoEn}
     pdf={c.tienePdf ? urlPdfEmpresarial(c.id) : null}>
@@ -31,7 +31,7 @@ function fechasCurso(inicio: string | null, fin: string | null) {
 }
 
 /** Certificado personal: el veredicto se apoya en la emisión; el PDF solo se ofrece mientras siga emitido */
-function HojaPersonal({ c, consultadoEn }: { c: Personal; consultadoEn: Date }) {
+export function HojaPersonal({ c, consultadoEn }: { c: Personal; consultadoEn: Date }) {
   return <Hoja tipo="Certificado personal" titular={c.nombres} codigo={c.codigo} estado={c.estado} marca={c.marca}
     linea={situacion(c.estado).linea(fecha(c.fechaEmision))} consultadoEn={consultadoEn}
     pdf={c.tienePdf && c.estado === 'EMITIDO' ? urlPdfPersonal(c.tokenPdf) : null}>

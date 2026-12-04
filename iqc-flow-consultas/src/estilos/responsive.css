@@ -47,7 +47,7 @@
   .banda.inicio .marca img { height: 56px; }
   .buscador { gap: 10px; }
   .buscador label { gap: 4px; }
-  .buscador input, .verificar { height: 46px; }
+  .buscador input, .buscador select, .verificar { height: 46px; }
 }
 
 /* Laptops y ventanas bajas: la portada entera cabe sin desplazarse */
@@ -61,7 +61,7 @@
   .banda.inicio h1 { max-width: none; font-size: clamp(2rem, 1.4rem + 2vw, 2.75rem); }
   .banda.inicio .bajada { margin-top: 10px; font-size: 1.0625rem; }
   .buscador label { gap: 6px; }
-  .buscador input, .verificar { height: 48px; }
+  .buscador input, .buscador select, .verificar { height: 48px; }
 }
 @media (min-width: 561px) and (max-height: 560px) {
   .banda.inicio .bajada { display: none; }

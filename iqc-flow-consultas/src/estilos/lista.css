@@ -1,0 +1,73 @@
+/*
+ * Búsqueda por documento: el selector del tipo sobre la cabecera oscura y la lista de certificados del titular.
+ * La lista es una sola hoja (mismo papel, borde y sombra que la hoja del certificado) con una fila por certificado.
+ * El estado va con su palabra y su tinta, nunca solo con color; las filas no se rellenan con la tinta de estado.
+ */
+
+/* Selector del tipo de documento: el mismo campo oscuro de la cabecera, con su flecha */
+.buscador .selector { position: relative; display: block; }
+.buscador select {
+  appearance: none; height: 52px; width: 100%; padding: 0 44px 0 16px; border: 1px solid rgb(255 255 255 / .18); border-radius: var(--radio-sm);
+  background: rgb(8 10 14 / .72); color: var(--iqc-blanco); font: 500 1rem var(--fuente); cursor: pointer;
+  transition: border-color .2s var(--salida), background-color .2s var(--salida), box-shadow .2s var(--salida);
+}
+.buscador select option { color: var(--texto); background: var(--iqc-blanco); }
+.buscador select:hover { border-color: rgb(255 255 255 / .32); }
+.buscador select:focus { outline: none; background: rgb(8 10 14 / .85); border-color: #8f9bff; box-shadow: 0 0 0 3px rgb(143 155 255 / .25); }
+.buscador .selector svg { position: absolute; right: 14px; top: 50%; translate: 0 -50%; color: #c9cfdc; pointer-events: none; }
+.buscador-ayuda { grid-column: 1 / -1; margin: -2px 0 0; font-size: 14px; color: #c9cfdc; }
+/* Tras buscar, la ayuda ya no hace falta y en el celular empujaría el resultado hacia abajo */
+.banda.compacta .buscador-ayuda { display: none; }
+
+/* Titular: nombre en la serif de los documentos, documento y resumen */
+.titular { display: grid; gap: 20px; }
+.titular-cabecera h2 { font: 600 clamp(1.45rem, 1.1rem + 1.3vw, 2rem)/1.18 var(--fuente-documento); letter-spacing: -.01em; color: var(--texto); overflow-wrap: anywhere; }
+.titular-cabecera p { margin-top: 8px; color: var(--texto-2); }
+.titular-cabecera p strong { color: var(--ok); font-weight: 700; }
+
+.lista-certificados {
+  list-style: none; margin: 0; padding: 0; background: var(--iqc-blanco); border: 1px solid var(--borde); border-radius: 4px;
+  box-shadow: var(--sombra-hoja); overflow: hidden;
+}
+.lista-certificados li + li { border-top: 1px solid var(--borde-suave); }
+
+.fila-certificado {
+  --tono: var(--neutro);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, auto) 20px; align-items: center; gap: 8px 28px;
+  width: 100%; padding: 20px 24px; border: 0; background: transparent; color: var(--texto); text-align: left; font: inherit; cursor: pointer;
+  transition: background-color .15s var(--salida);
+}
+.fila-certificado.ok { --tono: var(--ok); }
+.fila-certificado.mal { --tono: var(--mal); }
+.fila-certificado.alerta { --tono: var(--alerta); }
+.fila-certificado:hover { background: var(--superficie-2); }
+.fila-certificado:focus-visible { outline: 2px solid var(--foco); outline-offset: -2px; }
+
+.fila-principal { display: grid; gap: 2px; min-width: 0; }
+.fila-norma { font-size: 1.125rem; font-weight: 700; color: var(--texto); }
+.fila-detalle { color: var(--texto-2); font-size: 15px; }
+.fila-codigo { margin-top: 4px; color: var(--texto-3); font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+.fila-estado { display: grid; gap: 2px; justify-items: end; text-align: right; color: var(--tono); }
+.fila-estado strong { font-size: .9375rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.fila-estado span { font-size: 14px; font-weight: 500; }
+.fila-ir { color: var(--texto-3); transition: translate .15s var(--salida); }
+.fila-certificado:hover .fila-ir { translate: 3px 0; color: var(--texto-2); }
+
+/* Volver de la hoja a la lista */
+.volver {
+  justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -16px; padding: 8px 2px; border: 0;
+  background: none; color: var(--enlace); font: 600 15px var(--fuente); cursor: pointer; text-underline-offset: 4px;
+}
+.volver:hover { text-decoration: underline; }
+.volver:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 4px; }
+
+@media (max-width: 640px) {
+  .fila-certificado { grid-template-columns: minmax(0, 1fr) 20px; padding: 16px; }
+  .fila-estado { grid-column: 1; grid-row: 2; justify-items: start; text-align: left; }
+  .fila-ir { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (prefers-reduced-motion: reduce) { .fila-certificado:hover .fila-ir { translate: none; } }
+@media print { .volver, .fila-ir { display: none; } }
+
+/* «(opcional)» junto a la etiqueta del código: más tenue que la etiqueta */
+.buscador .opcional { font-weight: 400; color: #aab2c5; }

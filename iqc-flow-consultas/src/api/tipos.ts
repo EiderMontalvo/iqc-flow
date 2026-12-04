@@ -62,3 +62,12 @@ export interface Resultado {
 
 /** Resultado junto con el momento de la consulta, que se imprime en la constancia */
 export interface Consulta { r: Resultado; en: Date }
+
+/** Todos los certificados de un titular, buscados solo con su documento (vigentes primero) */
+export interface Titular {
+  tipo: 'EMPRESA' | 'PERSONA';
+  nombre: string;
+  documento: string;
+  empresariales: Empresarial[];
+  personales: Personal[];
+}

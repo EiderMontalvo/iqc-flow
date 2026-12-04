@@ -24,7 +24,10 @@ export const MARCA: Marca = PORTAL === 'LATAM'
 /** Únicos destinos a los que puede reenviar un QR antiguo (ver `lib/seguridad.ts`) */
 export const PORTALES_OFICIALES = ['consultas.iqcperu.com', 'consultas.iqc-latam.com'] as const;
 
-/** Textos del formulario. Uno solo para certificados empresariales y personales: el registro sabe de qué tipo es cada código */
+/**
+ * Textos del formulario. Uno solo para empresas y personas: el registro sabe de quién es cada documento y código.
+ * El código es opcional: sin él se listan todos los certificados del documento
+ */
 export const CAMPOS = {
   documento: PORTAL === 'LATAM' ? 'RUC, NIT o cédula del titular' : 'RUC o DNI del titular',
   ejemploDocumento: PORTAL === 'LATAM' ? 'Empresa o persona' : 'Ej. 20123456789 o 45678912',
@@ -32,5 +35,5 @@ export const CAMPOS = {
   ejemploCodigo: PORTAL === 'LATAM' ? 'Tal como figura en el certificado' : 'Ej. PER/… o IQC/PE/…',
 } as const;
 
-/** Mismos límites que valida la API (ServicioConsultaPublica.verificar) */
+/** Mismos límites que valida la API (ServicioConsultaPublica) */
 export const LIMITES = { documento: { min: 5, max: 20 }, codigo: { min: 4, max: 64 } } as const;
