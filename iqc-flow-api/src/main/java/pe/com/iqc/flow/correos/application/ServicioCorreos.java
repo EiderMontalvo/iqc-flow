@@ -32,6 +32,12 @@ public class ServicioCorreos {
   @PreAuthorize("hasAuthority('correos:configurar')")
   public List<Estado> estados() { return envio.estados(); }
 
+  /**las cuentas desde las que puede escribir quien responde correos: solo las que están listas, sin datos del servidor*/
+  @PreAuthorize("hasAuthority('correos:responder')")
+  public List<Estado> cuentasParaEnviar() {
+    return envio.estados().stream().filter(Estado::configurado).map(e -> new Estado(e.cuenta(), true, e.remitente(), null)).toList();
+  }
+
   @PreAuthorize("hasAuthority('correos:configurar')")
   public void enviarPrueba(String cuenta, String para) {
     Instant ahora = Instant.now();

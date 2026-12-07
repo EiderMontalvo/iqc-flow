@@ -202,7 +202,7 @@ public class Expediente extends EntidadBase {
     this.estadoCambiadoEn = ahora;
   }
 
-  /**conformidad de pagos y encuesta de satisfacción: ambas son requisito para entregar (DDC-PRO-003)*/
+  /**conformidad de pagos, requisito para entregar (DDC-PRO-003), y si se aplicó la encuesta de satisfacción, que es opcional (ADR-061)*/
   public void definirCondicionesEntrega(boolean pagosConformes, boolean encuestaAplicada, UUID actor, Instant ahora) {
     exigirAbierto();
     this.pagosConformes = pagosConformes;
@@ -211,7 +211,7 @@ public class Expediente extends EntidadBase {
     this.condicionesEn = ahora;
   }
 
-  public boolean puedeEntregarse() { return pagosConformes && encuestaAplicada; }
+  public boolean puedeEntregarse() { return pagosConformes; }
 
   /**una decisión de reducción cambia el alcance certificado*/
   public void reducirAlcance(String nuevoAlcance) { this.alcance = nuevoAlcance; }

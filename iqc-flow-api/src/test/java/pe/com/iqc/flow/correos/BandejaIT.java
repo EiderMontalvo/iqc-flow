@@ -3,6 +3,7 @@ package pe.com.iqc.flow.correos;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -23,6 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import pe.com.iqc.flow.PruebaIntegracion;
@@ -143,6 +145,9 @@ class BandejaIT extends PruebaIntegracion {
         .content("{\"cuenta\": \"comercial\", \"para\": \"a@b.pe\", \"asunto\": \"x\", \"cuerpo\": \"x\"}")).andExpect(status().isForbidden());
     MockHttpSession comercial = iniciarSesion("comercial@iqcperu.com");
     mvc.perform(get("/api/v1/correos/bandeja").session(comercial)).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/correos/cuentas").session(comercial)).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/correos/cuentas").session(sinPermiso)).andExpect(status().isForbidden());
+    mvc.perform(get("/api/v1/correos/enviados").session(sinPermiso)).andExpect(status().isForbidden());
     mvc.perform(get("/api/v1/correos/bandeja").with(csrf())).andExpect(status().isUnauthorized());
   }
 
@@ -224,6 +229,21 @@ class BandejaIT extends PruebaIntegracion {
   }
 
   @Test
+  void muestraElCorreoConSuFormatoLimpioSalvoSiEsSospechoso() throws Exception {
+    buzon.agregar("administracion", CorreosDePrueba.soloHtml("luis@cliente.pe", "Consulta", "<p>Hola, <b>gracias</b> <a href='https://cliente.pe'>web</a></p><script>robar()</script>", "<h1@cliente.pe>"));
+    json(post("/api/v1/correos/bandeja/sincronizacion"), master, "", 200);
+    String id = JsonPath.read(json(get("/api/v1/correos/bandeja"), master, null, 200), "$.contenido[0].id");
+    String ruta = "/api/v1/correos/bandeja/" + id;
+    assertThat((String) JsonPath.read(json(get(ruta + "/contenido"), master, null, 200), "$.html")).contains("<b>gracias</b>", "href=\"https://cliente.pe\"").doesNotContain("robar");
+    json(get(ruta + "/contenido"), iniciarSesion("certificados@iqcperu.com"), null, 403);
+    json(get("/api/v1/correos/bandeja/" + UUID.randomUUID() + "/contenido"), master, null, 404);
+
+    Integer version = JsonPath.read(json(get(ruta), master, null, 200), "$.version");
+    json(patch(ruta), master, "{\"version\": " + version + ", \"tipo\": \"SOSPECHOSO\"}", 200);
+    assertThat((String) JsonPath.parse(json(get(ruta + "/contenido"), master, null, 200)).read("$.html")).isNull();
+  }
+
+  @Test
   void respondeConservandoElHiloLoGuardaYMarcaAtendidoYSeVeElHiloEnElDetalle() throws Exception {
     buzon.agregar("administracion", COTIZACION);
     json(post("/api/v1/correos/bandeja/sincronizacion"), master, "", 200);
@@ -280,6 +300,70 @@ class BandejaIT extends PruebaIntegracion {
     json(post("/api/v1/correos/enviados"), master, "{\"cuenta\": \"comercial\", \"para\": \"a@b.pe\", \"asunto\": \"x\", \"cuerpo\": \"" + "x".repeat(20_001) + "\"}", 400);
     assertThat(envio.enviados()).hasSize(1);
     assertThat(jdbc.queryForObject("SELECT count(*) FROM bitacora WHERE accion = 'CORREO_ENVIADO'", Integer.class)).isEqualTo(1);
+  }
+
+  private static MockMultipartFile datos(String json) { return new MockMultipartFile("datos", "", "application/json", json.getBytes(StandardCharsets.UTF_8)); }
+
+  private String enviarCon(String ruta, String json, int estado, MockMultipartFile... archivos) throws Exception {
+    var pedido = multipart(ruta).file(datos(json));
+    for (MockMultipartFile a : archivos) pedido.file(a);
+    return mvc.perform(pedido.session(master).with(csrf())).andExpect(status().is(estado)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void enviaYRespondeConAdjuntosYSeDescarganDesdeEnviados() throws Exception {
+    String nuevo = "{\"cuenta\": \"comercial\", \"para\": \"cliente@ejemplo.pe\", \"asunto\": \"Propuesta\", \"cuerpo\": \"Va adjunta.\"}";
+    String enviado = enviarCon("/api/v1/correos/enviados", nuevo, 201, new MockMultipartFile("archivos", "C:\\docs\\Carta ñ.pdf", "text/html", PDF),
+        new MockMultipartFile("archivos", "foto.png", "image/png", new byte[] {1, 2, 3}));
+    assertThat((List<?>) JsonPath.read(enviado, "$.adjuntos[*].nombre")).isEqualTo(List.of("Carta ñ.pdf", "foto.png"));
+    var salio = envio.enviados().get(0).mensaje().adjuntos();
+    assertThat(salio.get(0).tipoContenido()).as("el tipo sale de la extensión").isEqualTo("application/pdf");
+    assertThat(salio.get(0).contenido()).isEqualTo(PDF);
+
+    String lista = json(get("/api/v1/correos/enviados"), master, null, 200);
+    assertThat((Integer) JsonPath.read(lista, "$.contenido[0].adjuntos[1].tamano")).isEqualTo(3);
+    String ruta = "/api/v1/correos/enviados/" + JsonPath.read(lista, "$.contenido[0].id") + "/adjuntos/";
+    byte[] bajado = mvc.perform(get(ruta + 0).session(master)).andExpect(status().isOk()).andExpect(header().string("X-Content-Type-Options", "nosniff")).andReturn().getResponse().getContentAsByteArray();
+    assertThat(bajado).isEqualTo(PDF);
+    json(get(ruta + 2), master, null, 404);
+    json(get(ruta + 0), iniciarSesion("certificados@iqcperu.com"), null, 403);
+
+    cargarTres();
+    json(post("/api/v1/correos/bandeja/sincronizacion"), master, "", 200);
+    String id = (String) primero(json(get("/api/v1/correos/bandeja"), master, null, 200), "$.contenido[?(@.asunto=='Hola')].id");
+    enviarCon("/api/v1/correos/bandeja/" + id + "/respuestas", "{\"cuerpo\": \"Va la carta.\"}", 201, new MockMultipartFile("archivos", "carta.pdf", "application/pdf", PDF));
+    assertThat(envio.enviados().get(1).mensaje().enRespuestaA()).isEqualTo("<o1@gmail.com>");
+    assertThat((List<?>) JsonPath.read(json(get("/api/v1/correos/bandeja/" + id), master, null, 200), "$.respuestas[0].adjuntos[*].nombre")).isEqualTo(List.of("carta.pdf"));
+  }
+
+  @Test
+  void unAdjuntoQueNoSePuedeEnviarDetieneElCorreoEntero() throws Exception {
+    String nuevo = "{\"cuenta\": \"comercial\", \"para\": \"cliente@ejemplo.pe\", \"asunto\": \"x\", \"cuerpo\": \"x\"}", ruta = "/api/v1/correos/enviados";
+    enviarCon(ruta, nuevo, 422, new MockMultipartFile("archivos", "virus.pdf.EXE", "application/pdf", PDF));
+    enviarCon(ruta, nuevo, 422, new MockMultipartFile("archivos", "vacio.pdf", "application/pdf", new byte[0]));
+    enviarCon(ruta, nuevo, 422, new MockMultipartFile("archivos", "a.pdf", "application/pdf", new byte[8 * 1024 * 1024]), new MockMultipartFile("archivos", "b.pdf", "application/pdf", new byte[8 * 1024 * 1024]));
+    MockMultipartFile[] once = new MockMultipartFile[11];
+    java.util.Arrays.setAll(once, i -> new MockMultipartFile("archivos", i + ".pdf", "application/pdf", PDF));
+    enviarCon(ruta, nuevo, 422, once);
+    enviarCon(ruta, nuevo.replace("cliente@ejemplo.pe", "no-es-correo"), 400, new MockMultipartFile("archivos", "a.pdf", "application/pdf", PDF));
+    assertThat(envio.enviados()).isEmpty();
+  }
+
+  @Test
+  void loEnviadoSeListaYSeBuscaYLaVistaPreviaNoEnviaNada() throws Exception {
+    json(post("/api/v1/correos/enviados"), master, "{\"cuenta\": \"comercial\", \"para\": \"uno@ejemplo.pe\", \"asunto\": \"Propuesta\", \"cuerpo\": \"Primera 100%\"}", 201);
+    json(post("/api/v1/correos/enviados"), master, "{\"cuenta\": \"administracion\", \"para\": \"dos@ejemplo.pe\", \"asunto\": \"Factura\", \"cuerpo\": \"Segunda\"}", 201);
+    String todos = json(get("/api/v1/correos/enviados"), master, null, 200);
+    assertThat((List<?>) JsonPath.read(todos, "$.contenido[*].asunto")).isEqualTo(List.of("Factura", "Propuesta"));
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/enviados?cuenta=comercial"), master, null, 200), "$.totalElementos")).isEqualTo(1);
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/enviados?texto=dos@"), master, null, 200), "$.totalElementos")).isEqualTo(1);
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/enviados").param("texto", "%"), master, null, 200), "$.totalElementos")).as("el % es un símbolo").isEqualTo(1);
+
+    envio.vaciar();
+    String vista = json(post("/api/v1/correos/vista-previa"), master, "{\"cuenta\": \"comercial\", \"cuerpo\": \"Hola <b>tú</b>\"}", 200);
+    assertThat((String) JsonPath.read(vista, "$.html")).contains("Hola &lt;b&gt;tú&lt;/b&gt;", "data:image/png;base64,");
+    json(post("/api/v1/correos/vista-previa"), master, "{\"cuenta\": \"inventada\", \"cuerpo\": \"x\"}", 422);
+    assertThat(envio.enviados()).isEmpty();
   }
 
   // ---- PUBLICIDAD: no ensucia la bandeja, se descarta en bloque y se reclasifica a pedido ----

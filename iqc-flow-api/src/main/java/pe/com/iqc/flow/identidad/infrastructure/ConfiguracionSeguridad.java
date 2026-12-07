@@ -41,6 +41,8 @@ public class ConfiguracionSeguridad {
   public static final String RUTA_CIERRE_SESION = "/api/v1/autenticacion/cierre-sesion";
   /**pública: «olvidé mi contraseña» (misma respuesta exista o no la cuenta; limitada por IP como el inicio de sesión)*/
   public static final String RUTA_OLVIDO_CONTRASENA = "/api/v1/autenticacion/olvido-contrasena";
+  /**pública: el cliente responde su encuesta desde el portal, sin sesión. Sin CSRF: no usa cookies, la llave es el token de la ruta*/
+  private static final RequestMatcher RESPUESTA_ENCUESTA = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/publico/encuestas/*/respuesta");
   private static final RequestMatcher PDF_PUBLICOS = new OrRequestMatcher(
       PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/publico/consultas/*/certificados/*/pdf"),
       PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/publico/consultas/*/personal-pdf/*"));
@@ -85,10 +87,12 @@ public class ConfiguracionSeguridad {
             .permitAll()
             .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
             .requestMatchers(HttpMethod.POST, RUTA_OLVIDO_CONTRASENA).permitAll()
+            .requestMatchers(RESPUESTA_ENCUESTA).permitAll()
             .requestMatchers("/api/**").authenticated()
             .anyRequest().denyAll())
         // Token legible por el SPA en la cookie XSRF-TOKEN; se devuelve en la cabecera X-XSRF-TOKEN
         .csrf(csrf -> csrf
+            .ignoringRequestMatchers(RESPUESTA_ENCUESTA)
             .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
             .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
         .formLogin(formulario -> formulario

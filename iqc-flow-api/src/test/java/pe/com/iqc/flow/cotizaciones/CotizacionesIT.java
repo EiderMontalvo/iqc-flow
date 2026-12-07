@@ -3,18 +3,28 @@ package pe.com.iqc.flow.cotizaciones;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import pe.com.iqc.flow.PruebaIntegracion;
 import pe.com.iqc.flow.cotizaciones.infrastructure.DetectorCotizacionesSinRespuesta;
@@ -94,6 +104,72 @@ class CotizacionesIT extends PruebaIntegracion {
     mvc.perform(get("/api/v1/cotizaciones").param("texto", "andina").session(comercial)).andExpect(jsonPath("$.totalElementos").value(2));
     mvc.perform(get("/api/v1/cotizaciones").param("texto", "0002").session(comercial)).andExpect(jsonPath("$.totalElementos").value(1));
     assertThat(contarBitacora("COTIZACION_ACEPTADA", "EXITO")).isEqualTo(1);
+  }
+
+  private static final byte[] PDF = "%PDF-1.4 solicitud".getBytes(StandardCharsets.ISO_8859_1);
+
+  private String subir(String ruta, MockHttpSession sesion, int esperado, String tipo, String nombre, byte[] contenido) throws Exception {
+    return mvc.perform(multipart(ruta).file(new MockMultipartFile("archivo", nombre, "application/x-cualquiera", contenido)).param("tipo", tipo).session(sesion).with(csrf()))
+        .andExpect(status().is(esperado)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void laSolicitudDelClienteQuedaComoEvidenciaAlCrearYSinElArchivoNoSeCrea() throws Exception {
+    var datos = new MockMultipartFile("datos", "", "application/json", cuerpo("5400", null).getBytes(StandardCharsets.UTF_8));
+    String creada = mvc.perform(multipart("/api/v1/cotizaciones").file(datos).file(new MockMultipartFile("archivo", "Solicitud ñ.pdf", "application/pdf", PDF)).param("texto", "Buen día, deseamos cotizar")
+        .session(comercial).with(csrf())).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    String id = JsonPath.read(creada, "$.id"), ruta = "/api/v1/cotizaciones/" + id + "/evidencias";
+    String lista = enviar(get(ruta), comercial, "", 200);
+    assertThat((List<?>) JsonPath.read(lista, "$.evidencias[*].tipo")).isEqualTo(List.of("SOLICITUD", "SOLICITUD"));
+    assertThat((List<?>) JsonPath.read(lista, "$.evidencias[*].tipoContenido")).isEqualTo(List.of("application/pdf", "text/plain"));
+    assertThat((List<?>) JsonPath.read(lista, "$.faltantes")).isEmpty();
+
+    // La copia responde a la misma solicitud
+    String copia = JsonPath.read(enviar(post("/api/v1/cotizaciones/" + id + "/duplicado"), comercial, "", 201), "$.id");
+    assertThat((List<?>) JsonPath.read(enviar(get("/api/v1/cotizaciones/" + copia + "/evidencias"), comercial, "", 200), "$.evidencias")).hasSize(2);
+
+    mvc.perform(multipart("/api/v1/cotizaciones").file(datos).file(new MockMultipartFile("archivo", "programa.pdf", "application/pdf", new byte[] {'M', 'Z', 0, 1})).session(comercial).with(csrf()))
+        .andExpect(status().isUnprocessableContent());
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM cotizaciones", Long.class)).isEqualTo(2);
+  }
+
+  @Test
+  void lasEvidenciasSeAgreganEnCualquierEstadoAvisanDeLoQueFaltaYNoSeBorran() throws Exception {
+    String id = JsonPath.read(enviar(post("/api/v1/cotizaciones"), comercial, cuerpo("5400", null), 201), "$.id"), base = "/api/v1/cotizaciones/" + id, ruta = base + "/evidencias", hoy = LocalDate.now().toString();
+    assertThat((List<?>) JsonPath.read(enviar(get(ruta), comercial, "", 200), "$.faltantes")).isEqualTo(List.of("SOLICITUD"));
+    mvc.perform(get(ruta + "/zip").session(comercial)).andExpect(status().isUnprocessableContent());
+    enviar(post(base + "/envio"), comercial, "{\"fecha\": \"" + hoy + "\", \"version\": 0}", 200);
+    enviar(post(base + "/respuesta"), comercial, "{\"aceptada\": true, \"fecha\": \"" + hoy + "\", \"version\": 1}", 200);
+    mvc.perform(get("/api/v1/cotizaciones").session(comercial)).andExpect(jsonPath("$.contenido[0].evidenciasFaltantes").value(5));
+
+    subir(ruta, comercial, 201, "SOLICITUD", "solicitud.pdf", PDF);
+    subir(ruta, comercial, 422, "SOLICITUD", "la misma.pdf", PDF);
+    String conDos = subir(ruta, comercial, 201, "RESPUESTA", "Acepta.eml", "From: ana@andina.pe\r\nSubject: Aceptamos\r\n\r\nConforme".getBytes(StandardCharsets.UTF_8));
+    assertThat((List<?>) JsonPath.read(conDos, "$.faltantes")).isEqualTo(List.of("CALCULO_DIAS", "PROPUESTA", "CONTRATO"));
+    subir(ruta, comercial, 422, "OTRO", "macro.docm", new byte[] {'P', 'K', 3, 4, 0});
+    subir(ruta, operaciones, 403, "OTRO", "x.pdf", PDF);
+
+    // Retirar pide motivo, vuelve a faltar, y el archivo se conserva
+    String solicitud = JsonPath.read(conDos, "$.evidencias[0].id");
+    enviar(post(ruta + "/" + solicitud + "/retiro"), comercial, "{\"motivo\": \" \"}", 400);
+    String retirada = enviar(post(ruta + "/" + solicitud + "/retiro"), comercial, "{\"motivo\": \"Era de otro cliente\"}", 200);
+    assertThat((String) JsonPath.read(retirada, "$.evidencias[0].motivoRetiro")).isEqualTo("Era de otro cliente");
+    assertThat((String) JsonPath.read(retirada, "$.faltantes[0]")).isEqualTo("SOLICITUD");
+    enviar(post(ruta + "/" + solicitud + "/retiro"), comercial, "{\"motivo\": \"otra vez\"}", 422);
+    mvc.perform(get(ruta + "/" + solicitud + "/contenido").session(comercial)).andExpect(status().isOk()).andExpect(content().bytes(PDF)).andExpect(header().string("X-Content-Type-Options", "nosniff"));
+    mvc.perform(get(ruta + "/" + solicitud + "/contenido").session(operaciones)).andExpect(status().isForbidden());
+    // Tampoco por la puerta general de documentos, que ve quien lee expedientes
+    UUID documento = jdbc.queryForObject("SELECT documento_id FROM cotizaciones_evidencias WHERE id = ?", UUID.class, UUID.fromString(solicitud));
+    mvc.perform(get("/api/v1/documentos/" + documento + "/contenido").session(operaciones)).andExpect(status().isNotFound());
+
+    byte[] zip = mvc.perform(get(ruta + "/zip").session(comercial)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+    List<String> nombres = new ArrayList<>();
+    try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(zip), StandardCharsets.UTF_8)) {
+      for (var e = z.getNextEntry(); e != null; e = z.getNextEntry()) nombres.add(e.getName());
+    }
+    assertThat(nombres).containsExactly("4. Respuesta del cliente/01 Acepta.eml", "Índice COT-" + LocalDate.now().getYear() + "-0001.xlsx");
+    assertThat(contarBitacora("EVIDENCIA_AGREGADA", "EXITO")).isEqualTo(2);
+    assertThat(contarBitacora("EVIDENCIA_RETIRADA", "EXITO")).isEqualTo(1);
   }
 
   private String enviar(MockHttpServletRequestBuilder solicitud, MockHttpSession sesion, String cuerpo, int esperado) throws Exception {

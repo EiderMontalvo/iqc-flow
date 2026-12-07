@@ -5,8 +5,7 @@ import java.util.regex.Pattern;
 
 /**
  *de HTML a texto para los correos que solo traen HTML: quita scripts, estilos y etiquetas, conserva los saltos de párrafo y
- *decodifica las entidades comunes. El HTML original no se guarda ni se muestra nunca: es la defensa contra scripts, rastreadores
- *e imágenes remotas
+ *decodifica las entidades comunes. Este texto es el que se busca, se clasifica y lee la IA; para ver el correo con su formato está HtmlRecibido
  */
 public final class ConvertidorHtml {
   private static final Pattern BLOQUES_INERTES = Pattern.compile("(?is)<(script|style|head|title)\\b.*?</\\1\\s*>");

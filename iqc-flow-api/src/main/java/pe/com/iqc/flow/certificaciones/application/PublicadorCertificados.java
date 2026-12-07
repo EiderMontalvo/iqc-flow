@@ -121,6 +121,7 @@ public class PublicadorCertificados {
           titulares.put(org, clientes.buscarPorIds(org, deOrg.stream().map(CertificadoPublicable::clienteId)
               .collect(Collectors.toSet()))));
       Map<String, MarcaVigente> marcasUsadas = new HashMap<>();
+      CatalogosDePasada catalogosUsados = new CatalogosDePasada();
       int publicados = 0;
       int sinCambios = 0;
       int fallidos = 0;
@@ -132,7 +133,7 @@ public class PublicadorCertificados {
           String pais = c.paisMarca() != null ? c.paisMarca() : titular.codigoPais();
           MarcaVigente marca = marcasUsadas.computeIfAbsent(c.organizacionId() + ":" + pais,
               k -> marcas.marca(c.organizacionId(), pais));
-          CertificadoPublico publico = publico(c, titular, marca);
+          CertificadoPublico publico = publico(c, titular, marca, catalogosUsados);
           String huella = huella(publico);
           String previo = registro.getPaisPublicado();
           if (!forzar && huella.equals(registro.getHuella()) && marca.codigoPais().equals(previo)) {
@@ -171,10 +172,31 @@ public class PublicadorCertificados {
     }
   }
 
-  private CertificadoPublico publico(CertificadoPublicable c, ClienteReferencia titular, MarcaVigente marca) {
-    String organismo = catalogos.esquema(c.esquema()).map(EsquemaCatalogo::organismoAcreditador).orElse(c.esquema());
-    String designacion = catalogos.buscarEdicion(c.norma(), c.edicion()).map(NormaEdicion::designacion)
-        .orElse(c.norma() + ":" + c.edicion());
+  /**
+   *esquemas y normas ya leídos en esta pasada: son unos pocos para cientos de certificados, así se consulta cada uno una sola
+   *vez. Se descarta al terminar, de modo que un cambio en el catálogo se publica en la pasada siguiente
+   */
+  private final class CatalogosDePasada {
+    private record Edicion(String norma, String edicion) {
+    }
+
+    private final Map<String, String> organismos = new HashMap<>();
+    private final Map<Edicion, String> designaciones = new HashMap<>();
+
+    String organismo(String esquema) {
+      return organismos.computeIfAbsent(esquema, k -> catalogos.esquema(k).map(EsquemaCatalogo::organismoAcreditador).orElse(k));
+    }
+
+    String designacion(String norma, String edicion) {
+      return designaciones.computeIfAbsent(new Edicion(norma, edicion), k -> catalogos.buscarEdicion(k.norma(), k.edicion())
+          .map(NormaEdicion::designacion).orElse(k.norma() + ":" + k.edicion()));
+    }
+  }
+
+  private static CertificadoPublico publico(CertificadoPublicable c, ClienteReferencia titular, MarcaVigente marca,
+      CatalogosDePasada catalogos) {
+    String organismo = catalogos.organismo(c.esquema());
+    String designacion = catalogos.designacion(c.norma(), c.edicion());
     return new CertificadoPublico(c.id(), marca.codigoPais(), marca.nombre(), marca.urlConsulta(), c.codigo(), c.esquema(),
         organismo, c.norma(), designacion, c.alcance(), c.estado(), titular.razonSocial(), titular.tipoDocumento(),
         titular.numeroDocumento(), titular.codigoPais(), c.fechaOtorgamiento(), c.fechaEmision(), c.fechaExpiracion(),

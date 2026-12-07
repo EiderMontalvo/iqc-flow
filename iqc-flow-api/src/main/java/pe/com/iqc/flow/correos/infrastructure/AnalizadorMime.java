@@ -13,12 +13,15 @@ import jakarta.mail.internet.MimeUtility;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Pattern;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
@@ -34,6 +37,8 @@ import pe.com.iqc.flow.correos.domain.MensajeLeido.Adjunto;
 public final class AnalizadorMime {
   static final int TEXTO_MAXIMO = 100_000;
   static final int ADJUNTO_MAXIMO = 25 * 1024 * 1024;
+  /**tope de todas las imágenes incrustadas de un correo juntas; las que no entran siguen como adjuntos*/
+  private static final int IMAGENES_MAXIMO = 6 * 1024 * 1024;
   private static final int PARTES_MAXIMAS = 200;
   private static final int PROFUNDIDAD_MAXIMA = 6;
   private static final Session SESION = Session.getInstance(new Properties());
@@ -102,6 +107,60 @@ public final class AnalizadorMime {
     } catch (MessagingException | IOException e) {
       throw new IllegalArgumentException("El adjunto no se pudo leer (" + e.getClass().getSimpleName() + ")", e);
     }
+  }
+
+  /**una imagen que viaja dentro del correo y su posición entre los adjuntos; el tipo sale de sus bytes, no de lo que declara*/
+  public record Incrustada(int indice, String tipo, byte[] contenido) {
+  }
+
+  /**el HTML tal como llegó (SIN limpiar: solo para {@link HtmlRecibido}), el texto plano y las imágenes por su Content-ID*/
+  record CuerpoHtml(String html, String plano, Map<String, Incrustada> imagenes) {
+  }
+
+  static CuerpoHtml cuerpoHtml(byte[] eml) {
+    try {
+      Partes partes = recorrer(new MimeMessage(SESION, new ByteArrayInputStream(eml)));
+      String html = String.join("\n", partes.html.stream().map(AnalizadorMime::contenidoTexto).toList());
+      String plano = String.join("\n", partes.planos.stream().map(AnalizadorMime::contenidoTexto).toList());
+      Map<String, Incrustada> imagenes = new HashMap<>();
+      int libres = IMAGENES_MAXIMO;
+      boolean usaImagenes = html.toLowerCase(Locale.ROOT).contains("cid:");
+      for (int i = 0; usaImagenes && i < partes.adjuntos.size(); i++) {
+        String[] cid = partes.adjuntos.get(i).getHeader("Content-ID");
+        if (cid == null || cid.length == 0) continue;
+        byte[] bytes;
+        try (InputStream in = partes.adjuntos.get(i).getInputStream()) {
+          bytes = in.readNBytes(libres + 1);
+        }
+        String tipo = tipoDeImagen(bytes);
+        if (tipo == null || bytes.length > libres) continue;
+        libres -= bytes.length;
+        imagenes.putIfAbsent(claveCid(cid[0]), new Incrustada(i, tipo, bytes));
+      }
+      return new CuerpoHtml(html, plano, imagenes);
+    } catch (MessagingException | IOException e) {
+      throw new IllegalArgumentException("El correo no se pudo leer (" + e.getClass().getSimpleName() + ")", e);
+    }
+  }
+
+  /**el mismo identificador escrito como «<logo@x>» en la parte o «logo%40x» en el HTML*/
+  static String claveCid(String cid) {
+    String c = cid.strip().replaceAll("^<|>$", "");
+    try {
+      c = URLDecoder.decode(c.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      // trae un «%» suelto: se usa tal cual
+    }
+    return c.toLowerCase(Locale.ROOT);
+  }
+
+  private static String tipoDeImagen(byte[] b) {
+    String inicio = new String(b, 0, Math.min(b.length, 12), StandardCharsets.ISO_8859_1);
+    if (inicio.startsWith("\u0089PNG")) return "image/png";
+    if (inicio.startsWith("\u00FF\u00D8\u00FF")) return "image/jpeg";
+    if (inicio.startsWith("GIF8")) return "image/gif";
+    if (inicio.startsWith("RIFF") && inicio.endsWith("WEBP")) return "image/webp";
+    return inicio.startsWith("BM") ? "image/bmp" : null;
   }
 
   /**

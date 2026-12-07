@@ -101,7 +101,7 @@ X-XSRF-TOKEN: {{sesion.response.body.$.token}}
 ### 14. Qué falta para entregar
 GET {{api}}/expedientes/{{expedienteId}}/condiciones-entrega
 
-### 15. Pagos conformes y encuesta aplicada (Administración). Cambia la versión por la actual del expediente
+### 15. Pagos conformes (Administración); la encuesta es solo un dato (ADR-061). Cambia la versión por la actual del expediente
 PUT {{api}}/expedientes/{{expedienteId}}/condiciones-entrega
 Content-Type: application/json
 X-XSRF-TOKEN: {{sesion.response.body.$.token}}

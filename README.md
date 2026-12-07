@@ -23,7 +23,7 @@ PostgreSQL 18 y Flyway. Desarrollo en Windows 10, sin Docker.
 - **Incremento 6 (decisiones y certificados):** control automático de imparcialidad y declaraciones de
   conflicto de interés, decisiones DDC-PRO-003 con vía del Comité de Imparcialidad, certificados por norma con
   código generado, checklist y firma configurable (Gerencia, o Gerencia y Jefe Técnico), certificados de India,
-  entrega bloqueada por pagos y encuesta, plazos de suspensión y documentos adjuntos.
+  entrega bloqueada por pagos, plazos de suspensión y documentos adjuntos.
 - Siguiente: motor de automatizaciones y módulo comercial (Fase 3). Ver el plan en
   [docs/architecture/plan-tecnico-inicial.md](docs/architecture/plan-tecnico-inicial.md).
 
@@ -222,7 +222,7 @@ Los errores siguen RFC 9457 (`application/problem+json`) con `codigo` estable e 
 - **Certificados:** la decisión favorable genera un borrador por norma con el código `PE-INA|SAE-…` → checklist
   de emisión → firma según `POLITICA_FIRMA_CERTIFICADOS` (`FIRMA_GERENCIA` por defecto) → emitido `V.01 - fecha`.
   En IQC Global se registra el código que envía India.
-- **Entrega:** bloqueada hasta registrar pagos conformes y la encuesta de satisfacción aplicada.
+- **Entrega:** bloqueada hasta registrar pagos conformes. La encuesta de satisfacción es opcional (ADR-061).
 - **Suspensión:** exige el Anexo 1 adjunto y crea las tareas de restauración (6 meses) y retiro (1 año), que se
   cancelan solas al restaurar.
 - Los documentos se guardan en `iqc.documentos.directorio` (variable `IQC_DOCUMENTOS_DIR`, por defecto
@@ -288,14 +288,27 @@ Los errores siguen RFC 9457 (`application/problem+json`) con `codigo` estable e 
 
 | Método y ruta | Permiso |
 |---|---|
-| `GET /api/v1/cotizaciones`, `/resumen`, `/{id}` | `cotizaciones:leer` |
-| `POST /api/v1/cotizaciones`, `PUT /{id}`, `POST /{id}/envio`, `/respuesta`, `/anulacion`, `/duplicado` | `cotizaciones:gestionar` |
+| `GET /api/v1/cotizaciones`, `/resumen`, `/{id}`, `/{id}/evidencias`, `/{id}/evidencias/{eid}/contenido`, `/{id}/evidencias/zip` | `cotizaciones:leer` |
+| `POST /api/v1/cotizaciones`, `PUT /{id}`, `POST /{id}/envio`, `/respuesta`, `/anulacion`, `/duplicado`, `/evidencias`, `/evidencias/{eid}/retiro` | `cotizaciones:gestionar` |
 | `POST /api/v1/cotizaciones/analisis-solicitud` (multipart `archivo` y/o `texto`: correo .eml/.msg, PDF, Word o texto) | `cotizaciones:gestionar` |
 | `GET /api/v1/padron/ruc/{n}`, `/dni/{n}` (SUNAT) | autenticado |
 
 - Detalle, decisiones y pendientes: [docs/architecture/proceso-comercial-cotizaciones.md](docs/architecture/proceso-comercial-cotizaciones.md) (ADR-045).
 - **Pendiente:** la configuración de los correos (buzón entrante `cotizaciones@` en Google Workspace y cuenta de envío) y la clave de IA. Variables previstas en `/etc/iqc-flow/api.env`: `ANTHROPIC_API_KEY`, `IQC_CORREO_ENTRADA_USUARIO`, `IQC_CORREO_ENTRADA_CONTRASENA`.
 - Ejemplos: `docs/api/http/cotizaciones.http`.
+
+### Encuestas de satisfacción (V32)
+
+| Método y ruta | Permiso |
+|---|---|
+| `GET /api/v1/encuestas` (`anio`, `servicio`, `norma`, `situacion`, `texto`, `pagina`, `tamano`), `/{id}`, `/resultados`, `/excel` | `encuestas:leer` |
+| `POST /api/v1/encuestas`, `GET /{id}/envio` (correo propuesto), `POST /{id}/envios`, `/{id}/anulacion` | `encuestas:gestionar` |
+| `GET /api/v1/publico/encuestas/{token}`, `POST /{token}/respuesta` | ninguno: el enlace es la llave |
+
+- Una encuesta por empresa, servicio y año, que se responde una sola vez. Una respuesta no se cambia ni se borra.
+- Las preguntas están en `encuestas/domain/Pregunta`; el portal, el panel y el Excel las toman de ahí. Decisiones en ADR-061.
+- `iqc.encuestas.dias-para-responder` (45) y `iqc.encuestas.url-portal` (solo para pruebas; vacío: el portal de consultas del país).
+- Ejemplos: `docs/api/http/encuestas.http`.
 
 ### Cartas a clientes (V21)
 
@@ -331,11 +344,11 @@ Los errores siguen RFC 9457 (`application/problem+json`) con `codigo` estable e 
 | Rol | Permisos |
 |---|---|
 | `MASTER` | todos (incluye firmar como Gerencia y `organizacion:configurar`) |
-| `ADMINISTRADOR` | `usuarios:leer`, `bitacora:leer`, todos los de `clientes:*`, `seguimientos:*`, `expedientes:*` y `auditores:*`, `certificados:gestionar`, `certificados:firmar-gerencia`, `entregas:gestionar`, `documentos:subir` |
-| `COMERCIAL` | `clientes:leer`, `clientes:escribir` (ve todos los clientes; edita los suyos), `seguimientos:leer`, `seguimientos:escribir`, `expedientes:leer`, `auditores:leer` |
+| `ADMINISTRADOR` | `usuarios:leer`, `bitacora:leer`, todos los de `clientes:*`, `seguimientos:*`, `expedientes:*` y `auditores:*`, `certificados:gestionar`, `certificados:firmar-gerencia`, `entregas:gestionar`, `documentos:subir`, `encuestas:*` |
+| `COMERCIAL` | `clientes:leer`, `clientes:escribir` (ve todos los clientes; edita los suyos), `seguimientos:leer`, `seguimientos:escribir`, `expedientes:leer`, `auditores:leer`, `encuestas:*` |
 | `COORDINADOR_AUDITORIAS` (Jefe de Operaciones) | `clientes:leer`, `seguimientos:leer`, `seguimientos:escribir`, `seguimientos:asignar`, `expedientes:*`, `auditores:*`, `documentos:subir` |
 | `RESPONSABLE_CERTIFICACIONES` (Jefe Técnico) | `clientes:leer`, `seguimientos:leer`, `seguimientos:escribir`, `expedientes:leer`, `auditores:leer`, `decisiones:registrar`, `certificados:gestionar`, `certificados:firmar-jefe-tecnico`, `documentos:subir` |
-| `ADMINISTRACION_LOGISTICA` | `expedientes:leer`, `entregas:gestionar` (conformidad de pagos, encuesta y entrega) |
+| `ADMINISTRACION_LOGISTICA` | `expedientes:leer`, `entregas:gestionar` (conformidad de pagos y entrega), `encuestas:*` |
 | `CERTIFICADOS` | `certificados:leer`, `certificados:gestionar`, `documentos:subir`, `clientes:leer` (solo para elegir el titular). Certificados empresariales y personales, sus PDF, QR y publicación; no ve expedientes, auditorías ni seguimientos |
 
 `certificados:leer` (V11) lo tienen también todos los roles que ya leían expedientes. Quien solo lee certificados descarga

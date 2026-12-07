@@ -37,7 +37,7 @@ public final class DtosBandeja {
 
   /**un correo enviado desde IQC Flow: respuesta a un recibido (`correoRecibidoId`) o correo nuevo (nulo)*/
   public record CorreoEnviado(UUID id, String cuenta, String para, String asunto, String texto, String messageId, UUID correoRecibidoId, UUID enviadoPor,
-      Instant enviadoEn) {
+      Instant enviadoEn, List<AdjuntoCorreo> adjuntos) {
   }
 
   /**`texto` es siempre texto plano, nunca HTML; `motivoTipo` explica por qué tiene ese tipo*/
@@ -64,6 +64,17 @@ public final class DtosBandeja {
   /**un correo nuevo, que no responde a nada*/
   public record SolicitudEnvio(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String cuenta, @NotBlank @Email @Size(max = 254) String para,
       @NotBlank @Size(max = 900) String asunto, @NotBlank @Size(max = 20_000) String cuerpo) {
+  }
+
+  /**cómo se verá un mensaje al llegar, sin enviarlo*/
+  public record SolicitudVistaPrevia(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String cuenta, @NotNull @Size(max = 20_000) String cuerpo) {
+  }
+
+  public record VistaPrevia(String html) {
+  }
+
+  /**el correo con su formato, ya limpio; html nulo si se muestra como texto. `incrustados`: índices de los adjuntos que ya se ven en el mensaje*/
+  public record ContenidoCorreo(String html, int imagenesExternas, List<Integer> incrustados) {
   }
 
   /**

@@ -1,0 +1,60 @@
+### IQC Flow — Encuestas de satisfacción, ADR-061 (extensión REST Client de VS Code: humao.rest-client)
+# Credenciales en docs/api/http/.env (ver ejemplo.env). Ejecuta en orden con "Send Request".
+# Necesitas un cliente: crea uno con clientes.http y copia su id en @clienteId.
+
+@api = http://localhost:8080/api/v1
+@correo = {{$dotenv IQC_CORREO}}
+@contrasena = {{$dotenv IQC_CONTRASENA}}
+@clienteId = PEGA_AQUI_EL_ID_DE_UN_CLIENTE
+# Lo que va después de /encuesta/ en el campo «enlace» del paso 4
+@token = PEGA_AQUI_EL_TOKEN
+
+### 1. Token CSRF
+# @name csrf
+GET {{api}}/autenticacion/csrf
+
+### 2. Iniciar sesión (204)
+POST {{api}}/autenticacion/inicio-sesion
+Content-Type: application/x-www-form-urlencoded
+X-XSRF-TOKEN: {{csrf.response.body.$.token}}
+
+correo={{correo}}&contrasena={{contrasena}}
+
+### 3. Token CSRF de la sesión
+# @name sesion
+GET {{api}}/autenticacion/csrf
+
+### 4. Crear (servicio: CERTIFICACION, VIGILANCIA, RECERTIFICACION, OTRO). Repetirla da 422 ENCUESTA_REPETIDA
+# @name encuesta
+POST {{api}}/encuestas
+Content-Type: application/json
+X-XSRF-TOKEN: {{sesion.response.body.$.token}}
+
+{"clienteId": "{{clienteId}}", "servicio": "VIGILANCIA", "anio": 2026}
+
+### 5. Correo propuesto: cuentas, contactos, asunto y texto con el enlace
+GET {{api}}/encuestas/{{encuesta.response.body.$.id}}/envio
+
+### 6. Lo que ve el cliente (sin sesión)
+GET {{api}}/publico/encuestas/{{token}}
+
+### 7. Responder (sin sesión, 204). La segunda vez da 422 ENCUESTA_RESPONDIDA. Lo que no aplica se omite
+POST {{api}}/publico/encuestas/{{token}}/respuesta
+Content-Type: application/json
+
+{
+  "calificaciones": {"ATENCION": 5, "PLANIFICACION": 4, "EQUIPO_AUDITOR": 5, "SATISFACCION": 5},
+  "recomendacion": 9,
+  "comentario": "Buen trato y puntualidad",
+  "nombre": "Ana Ríos",
+  "cargo": "Gerente de calidad"
+}
+
+### 8. Resultados (filtros opcionales: anio, servicio, norma)
+GET {{api}}/encuestas/resultados?anio=2026
+
+### 9. Lista (situacion: PENDIENTE, VENCIDA, RESPONDIDA, ATENCION, ANULADA)
+GET {{api}}/encuestas?situacion=RESPONDIDA
+
+### 10. Excel con los resultados y cada respuesta
+GET {{api}}/encuestas/excel?anio=2026

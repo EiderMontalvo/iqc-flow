@@ -128,7 +128,7 @@ public class CertificacionController {
   }
 
   @PostMapping("/entrega")
-  @Operation(summary = "Entrega los certificados; bloqueada si los pagos no están conformes o falta la encuesta")
+  @Operation(summary = "Entrega los certificados; bloqueada si los pagos no están conformes")
   public List<CertificadoRespuesta> entregar(@PathVariable UUID id, @Valid @RequestBody SolicitudEntrega solicitud) {
     return certificados.entregar(id, solicitud);
   }

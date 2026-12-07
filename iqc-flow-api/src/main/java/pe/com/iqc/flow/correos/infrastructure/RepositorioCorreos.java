@@ -15,6 +15,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import pe.com.iqc.flow.correos.EnvioCorreo;
 import pe.com.iqc.flow.correos.TipoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.AdjuntoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnHilo;
@@ -188,22 +189,64 @@ public class RepositorioCorreos {
         instante(rs, "fecha"))).list();
   }
 
-  public UUID guardarEnviado(UUID org, UUID correoRecibidoId, String cuenta, String messageId, String inReplyTo, String para, String asunto, String texto, UUID enviadoPor) {
+  @Transactional
+  public UUID guardarEnviado(UUID org, UUID correoRecibidoId, String cuenta, String messageId, String inReplyTo, String para, String asunto, String texto, UUID enviadoPor,
+      List<EnvioCorreo.Adjunto> adjuntos) {
     UUID id = UUID.randomUUID();
     jdbc.sql("""
-        INSERT INTO correos_enviados (id, organizacion_id, correo_recibido_id, cuenta, message_id, in_reply_to, para, asunto, texto, enviado_por)
-        VALUES (:id, :org, :recibido, :cuenta, :messageId, :inReplyTo, :para, :asunto, :texto, :por)""")
+        INSERT INTO correos_enviados (id, organizacion_id, correo_recibido_id, cuenta, message_id, in_reply_to, para, asunto, texto, enviado_por, adjuntos)
+        VALUES (:id, :org, :recibido, :cuenta, :messageId, :inReplyTo, :para, :asunto, :texto, :por, CAST(:adjuntos AS jsonb))""")
         .param("id", id).param("org", org).param("recibido", correoRecibidoId).param("cuenta", cuenta).param("messageId", messageId).param("inReplyTo", inReplyTo)
-        .param("para", para).param("asunto", asunto).param("texto", texto).param("por", enviadoPor).update();
+        .param("para", para).param("asunto", asunto).param("texto", texto).param("por", enviadoPor)
+        .param("adjuntos", json.writeValueAsString(adjuntos.stream().map(a -> new Adjunto(a.nombre(), a.tipoContenido(), a.contenido().length)).toList())).update();
+    for (int i = 0; i < adjuntos.size(); i++) {
+      jdbc.sql("INSERT INTO correos_enviados_adjuntos (enviado_id, indice, contenido) VALUES (:id, :indice, :contenido)").param("id", id).param("indice", i)
+          .param("contenido", adjuntos.get(i).contenido()).update();
+    }
     return id;
   }
 
-  public List<CorreoEnviado> respuestasDe(UUID org, UUID correoRecibidoId) {
+  public Optional<EnvioCorreo.Adjunto> adjuntoEnviado(UUID org, UUID enviadoId, int indice) {
     return jdbc.sql("""
-        SELECT id, cuenta, para, asunto, texto, message_id, correo_recibido_id, enviado_por, enviado_en FROM correos_enviados
-        WHERE organizacion_id = :org AND correo_recibido_id = :id ORDER BY enviado_en""").param("org", org).param("id", correoRecibidoId)
-        .query((rs, i) -> new CorreoEnviado(rs.getObject("id", UUID.class), rs.getString("cuenta"), rs.getString("para"), rs.getString("asunto"), rs.getString("texto"),
-            rs.getString("message_id"), rs.getObject("correo_recibido_id", UUID.class), rs.getObject("enviado_por", UUID.class), instante(rs, "enviado_en"))).list();
+        SELECT e.adjuntos, a.contenido FROM correos_enviados e JOIN correos_enviados_adjuntos a ON a.enviado_id = e.id
+        WHERE e.organizacion_id = :org AND e.id = :id AND a.indice = :indice""").param("org", org).param("id", enviadoId).param("indice", indice)
+        .query((rs, i) -> {
+          Adjunto datos = json.readValue(rs.getString("adjuntos"), LISTA_ADJUNTOS).get(indice);
+          return new EnvioCorreo.Adjunto(datos.nombre(), datos.tipo(), rs.getBytes("contenido"));
+        }).optional();
+  }
+
+  public record PaginaEnviados(List<CorreoEnviado> filas, long total) {
+  }
+
+  /**lo enviado desde la bandeja (respuestas y correos nuevos), de lo más nuevo a lo más antiguo; `cuenta` y `texto` opcionales*/
+  public PaginaEnviados enviados(UUID org, String cuenta, String texto, int pagina, int tamano) {
+    Map<String, Object> p = new HashMap<>();
+    StringBuilder donde = new StringBuilder(" WHERE organizacion_id = :org");
+    p.put("org", org);
+    if (cuenta != null) { donde.append(" AND cuenta = :cuenta"); p.put("cuenta", cuenta); }
+    if (texto != null && !texto.isBlank()) {
+      donde.append(" AND (asunto ILIKE :like OR para ILIKE :like OR texto ILIKE :like)");
+      p.put("like", "%" + texto.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
+    }
+    long total = jdbc.sql("SELECT count(*) FROM correos_enviados" + donde).params(p).query(Long.class).single();
+    p.put("limite", tamano);
+    p.put("desplazamiento", (long) pagina * tamano);
+    return new PaginaEnviados(jdbc.sql("SELECT " + COLUMNAS_ENVIADO + " FROM correos_enviados" + donde + " ORDER BY enviado_en DESC, id DESC LIMIT :limite OFFSET :desplazamiento")
+        .params(p).query((rs, i) -> enviado(rs)).list(), total);
+  }
+
+  private static final String COLUMNAS_ENVIADO = "id, cuenta, para, asunto, texto, message_id, correo_recibido_id, enviado_por, enviado_en, adjuntos";
+
+  private CorreoEnviado enviado(java.sql.ResultSet rs) throws java.sql.SQLException {
+    return new CorreoEnviado(rs.getObject("id", UUID.class), rs.getString("cuenta"), rs.getString("para"), rs.getString("asunto"), rs.getString("texto"),
+        rs.getString("message_id"), rs.getObject("correo_recibido_id", UUID.class), rs.getObject("enviado_por", UUID.class), instante(rs, "enviado_en"),
+        adjuntos(json.readValue(rs.getString("adjuntos"), LISTA_ADJUNTOS)));
+  }
+
+  public List<CorreoEnviado> respuestasDe(UUID org, UUID correoRecibidoId) {
+    return jdbc.sql("SELECT " + COLUMNAS_ENVIADO + " FROM correos_enviados WHERE organizacion_id = :org AND correo_recibido_id = :id ORDER BY enviado_en").param("org", org).param("id", correoRecibidoId)
+        .query((rs, i) -> enviado(rs)).list();
   }
 
   /**

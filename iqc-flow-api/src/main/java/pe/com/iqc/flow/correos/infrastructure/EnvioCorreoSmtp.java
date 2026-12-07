@@ -38,12 +38,19 @@ import pe.com.iqc.flow.correos.infrastructure.PropiedadesCorreo.Cuenta;
 class EnvioCorreoSmtp implements EnvioCorreo {
   private static final Logger LOG = LoggerFactory.getLogger(EnvioCorreoSmtp.class);
   private static final int TIEMPO_MS = 15_000;
+  /**el servidor revisa los adjuntos antes de aceptar el mensaje: con menos espera se daría por fallido un correo que sí salió*/
+  private static final int TIEMPO_RESPUESTA_MS = 60_000;
   /**un envío no es una lista de distribución*/
   static final int MAXIMO_DESTINOS = 10;
 
   private final PropiedadesCorreo propiedades;
 
-  EnvioCorreoSmtp(PropiedadesCorreo propiedades) { this.propiedades = propiedades; }
+  private final PlantillaCorreo plantilla;
+
+  EnvioCorreoSmtp(PropiedadesCorreo propiedades, PlantillaCorreo plantilla) {
+    this.propiedades = propiedades;
+    this.plantilla = plantilla;
+  }
 
   @Override
   public List<Estado> estados() {
@@ -61,7 +68,7 @@ class EnvioCorreoSmtp implements EnvioCorreo {
       throw new ReglaNegocioException("CORREO_NO_CONFIGURADO", "La cuenta «" + id + "» no tiene usuario y clave configurados en el servidor.");
     }
     try {
-      MimeMessage correo = construir(sesion(cuenta), mensaje, cuenta.usuario(), cuenta.nombreRemitente());
+      MimeMessage correo = construir(sesion(cuenta), mensaje, cuenta.usuario(), cuenta.nombreRemitente(), plantilla);
       Transport.send(correo);
       return correo.getMessageID();
     } catch (AuthenticationFailedException e) {
@@ -84,7 +91,7 @@ class EnvioCorreoSmtp implements EnvioCorreo {
     p.put("mail.smtp.ssl.checkserveridentity", "true");
     p.put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3");
     p.put("mail.smtp.connectiontimeout", String.valueOf(TIEMPO_MS));
-    p.put("mail.smtp.timeout", String.valueOf(TIEMPO_MS));
+    p.put("mail.smtp.timeout", String.valueOf(TIEMPO_RESPUESTA_MS));
     p.put("mail.smtp.writetimeout", String.valueOf(TIEMPO_MS));
     return Session.getInstance(p, new Authenticator() {
       @Override
@@ -98,8 +105,23 @@ class EnvioCorreoSmtp implements EnvioCorreo {
     return valor;
   }
 
+  /**el mismo mensaje en dos versiones, texto plano y con diseño (cada programa de correo muestra la que entiende); el logo viaja junto al HTML*/
+  private static MimeMultipart cuerpo(String texto, String remitente, PlantillaCorreo plantilla) throws MessagingException {
+    MimeBodyPart plano = new MimeBodyPart();
+    plano.setText(texto, StandardCharsets.UTF_8.name());
+    MimeBodyPart html = new MimeBodyPart();
+    html.setText(plantilla.paraEnviar(texto, remitente), StandardCharsets.UTF_8.name(), "html");
+    MimeBodyPart logo = new MimeBodyPart();
+    logo.setDataHandler(new DataHandler(new ByteArrayDataSource(plantilla.logo(), "image/png")));
+    logo.setContentID("<" + PlantillaCorreo.CID_LOGO + ">");
+    logo.setDisposition(Part.INLINE);
+    MimeBodyPart diseno = new MimeBodyPart();
+    diseno.setContent(new MimeMultipart("related", html, logo));
+    return new MimeMultipart("alternative", plano, diseno); // de menos a más rico: el último es el preferido
+  }
+
   /**arma el mensaje sin enviarlo; el destinatario y el asunto se validan para que no puedan inyectar otras cabeceras*/
-  static MimeMessage construir(Session sesion, Mensaje m, String remitente, String nombreRemitente) throws MessagingException {
+  static MimeMessage construir(Session sesion, Mensaje m, String remitente, String nombreRemitente, PlantillaCorreo plantilla) throws MessagingException {
     if (m.asunto().contains("\r") || m.asunto().contains("\n")) {
       throw new ReglaNegocioException("CORREO_INVALIDO", "El asunto no puede tener saltos de línea.");
     }
@@ -121,13 +143,14 @@ class EnvioCorreoSmtp implements EnvioCorreo {
     correo.setRecipients(Message.RecipientType.TO, destinos);
     correo.setSubject(m.asunto(), StandardCharsets.UTF_8.name());
     correo.setSentDate(new Date());
+    MimeMultipart cuerpo = cuerpo(m.texto(), remitente, plantilla);
     if (m.adjuntos().isEmpty()) {
-      correo.setText(m.texto(), StandardCharsets.UTF_8.name());
+      correo.setContent(cuerpo);
     } else {
       MimeMultipart partes = new MimeMultipart("mixed");
-      MimeBodyPart texto = new MimeBodyPart();
-      texto.setText(m.texto(), StandardCharsets.UTF_8.name());
-      partes.addBodyPart(texto);
+      MimeBodyPart mensaje = new MimeBodyPart();
+      mensaje.setContent(cuerpo);
+      partes.addBodyPart(mensaje);
       for (Adjunto a : m.adjuntos()) {
         MimeBodyPart parte = new MimeBodyPart();
         parte.setDataHandler(new DataHandler(new ByteArrayDataSource(a.contenido(), a.tipoContenido())));

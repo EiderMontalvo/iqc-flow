@@ -2,11 +2,21 @@ package pe.com.iqc.flow.cotizaciones.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,22 +24,27 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import pe.com.iqc.flow.compartido.api.RespuestaPaginada;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.CotizacionDetalle;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.CotizacionResumen;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.EvidenciasCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ResumenCotizaciones;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudAnulacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEnvio;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespuesta;
-import pe.com.iqc.flow.cotizaciones.application.ServicioAnalisisSolicitud;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRetiro;
 import pe.com.iqc.flow.cotizaciones.application.ServicioAnalisisSolicitud.AnalisisSolicitud;
+import pe.com.iqc.flow.cotizaciones.application.ServicioAnalisisSolicitud;
 import pe.com.iqc.flow.cotizaciones.application.ServicioCotizaciones;
-import org.springframework.web.multipart.MultipartFile;
-import java.io.IOException;
+import pe.com.iqc.flow.cotizaciones.application.ServicioEvidencias.Archivo;
+import pe.com.iqc.flow.cotizaciones.application.ServicioEvidencias;
 import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
+import pe.com.iqc.flow.cotizaciones.domain.TipoEvidencia;
 
 @RestController
 @RequestMapping("/api/v1/cotizaciones")
@@ -37,10 +52,12 @@ import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
 public class CotizacionesController {
   private final ServicioCotizaciones servicio;
   private final ServicioAnalisisSolicitud analisis;
+  private final ServicioEvidencias evidencias;
 
-  public CotizacionesController(ServicioCotizaciones servicio, ServicioAnalisisSolicitud analisis) {
+  public CotizacionesController(ServicioCotizaciones servicio, ServicioAnalisisSolicitud analisis, ServicioEvidencias evidencias) {
     this.servicio = servicio;
     this.analisis = analisis;
+    this.evidencias = evidencias;
   }
 
   @PostMapping(value = "/analisis-solicitud", consumes = "multipart/form-data")
@@ -76,6 +93,51 @@ public class CotizacionesController {
   @ResponseStatus(HttpStatus.CREATED)
   @Operation(summary = "Crea una cotización en borrador con número correlativo COT-AAAA-0001")
   public CotizacionDetalle crear(@Valid @RequestBody SolicitudCotizacion s) { return servicio.crear(s); }
+
+  @PostMapping(consumes = "multipart/form-data")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Operation(summary = "Crea la cotización (`datos`, en JSON) y guarda como evidencia la solicitud del cliente: el `archivo` y/o el `texto` pegado")
+  public CotizacionDetalle crearConSolicitud(@Valid @RequestPart("datos") SolicitudCotizacion s, @RequestPart(required = false) MultipartFile archivo,
+      @RequestParam(required = false) @Size(max = 60_000) String texto) throws IOException {
+    List<Archivo> solicitud = new ArrayList<>();
+    if (archivo != null && !archivo.isEmpty()) solicitud.add(new Archivo(archivo.getOriginalFilename(), archivo.getBytes()));
+    if (texto != null && !texto.isBlank()) solicitud.add(Archivo.deTexto("Solicitud del cliente (texto pegado).txt", texto));
+    return servicio.crear(s, solicitud);
+  }
+
+  @GetMapping("/{id}/evidencias")
+  @Operation(summary = "Evidencias de la cotización (también las retiradas) y las que faltan según su estado (cotizaciones:leer)")
+  public EvidenciasCotizacion evidencias(@PathVariable UUID id) { return evidencias.listar(id); }
+
+  @PostMapping(value = "/{id}/evidencias", consumes = "multipart/form-data")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Operation(summary = "Agrega una evidencia, en cualquier estado: PDF, imagen, Office, correo o texto de hasta 15 MB (cotizaciones:gestionar)")
+  public EvidenciasCotizacion agregarEvidencia(@PathVariable UUID id, @RequestParam TipoEvidencia tipo, @RequestParam(required = false) @Size(max = 500) String descripcion,
+      @RequestPart MultipartFile archivo) throws IOException {
+    return evidencias.agregar(id, tipo, descripcion, new Archivo(archivo.getOriginalFilename(), archivo.getBytes()));
+  }
+
+  @PostMapping("/{id}/evidencias/{evidenciaId}/retiro")
+  @Operation(summary = "Retira una evidencia con motivo; el archivo se conserva (cotizaciones:gestionar)")
+  public EvidenciasCotizacion retirarEvidencia(@PathVariable UUID id, @PathVariable UUID evidenciaId, @Valid @RequestBody SolicitudRetiro s) { return evidencias.retirar(id, evidenciaId, s.motivo()); }
+
+  @GetMapping("/{id}/evidencias/{evidenciaId}/contenido")
+  @Operation(summary = "Descarga una evidencia (cotizaciones:leer)")
+  public ResponseEntity<byte[]> descargarEvidencia(@PathVariable UUID id, @PathVariable UUID evidenciaId) {
+    ServicioEvidencias.Descarga d = evidencias.descargar(id, evidenciaId);
+    return ResponseEntity.ok().contentType(MediaType.parseMediaType(d.tipo())).header(HttpHeaders.CONTENT_DISPOSITION, adjunto(d.nombre())).header("X-Content-Type-Options", "nosniff").body(d.contenido());
+  }
+
+  @GetMapping("/{id}/evidencias/zip")
+  @Operation(summary = "Todas las evidencias vigentes en un ZIP, con un índice en Excel (cotizaciones:leer)")
+  public void descargarEvidencias(@PathVariable UUID id, HttpServletResponse respuesta) throws IOException {
+    String nombre = evidencias.nombreZip(id); // antes de escribir: si no existe o no hay permiso, responde con su error
+    respuesta.setContentType("application/zip");
+    respuesta.setHeader(HttpHeaders.CONTENT_DISPOSITION, adjunto(nombre));
+    evidencias.escribirZip(id, respuesta.getOutputStream());
+  }
+
+  private static String adjunto(String nombre) { return ContentDisposition.attachment().filename(nombre, StandardCharsets.UTF_8).build().toString(); }
 
   @PutMapping("/{id}")
   @Operation(summary = "Edita una cotización en borrador")

@@ -11,7 +11,7 @@ import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
  *transiciones permitidas del expediente. Una recertificación o ampliación puede omitir la Etapa 1 / Fase I.
  *Desde cualquier estado abierto se puede cancelar. Algunas transiciones solo las hace el sistema:
  *EN_DECISION → EN_EMISION o RECHAZADO (al registrar la decisión), EN_EMISION → EMITIDO (al firmarse el último
- *certificado) y → ENTREGADO (al registrar la entrega, que exige pagos conformes y la encuesta aplicada)
+ *certificado) y → ENTREGADO (al registrar la entrega, que exige pagos conformes)
  */
 public final class FlujoExpediente {
   private static final Map<EstadoExpediente, Set<EstadoExpediente>> INDIA = Map.ofEntries(
@@ -81,7 +81,7 @@ public final class FlujoExpediente {
       throw new ReglaNegocioException("TRANSICION_AUTOMATICA", switch (nuevo) {
         case EN_EMISION, RECHAZADO -> "Registra la decisión de certificación: el expediente avanzará solo.";
         case EMITIDO -> "El expediente pasa a EMITIDO cuando se firman todos sus certificados.";
-        default -> "Registra la entrega: exige pagos conformes y la encuesta de satisfacción aplicada.";
+        default -> "Registra la entrega: exige pagos conformes.";
       });
     }
     validar(actual, nuevo, decideIndia, tipo);

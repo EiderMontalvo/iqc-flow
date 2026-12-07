@@ -29,7 +29,7 @@ import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
 import pe.com.iqc.flow.documentos.CategoriaDocumento;
 import pe.com.iqc.flow.documentos.ServicioDocumentos;
 import pe.com.iqc.flow.documentos.domain.Documento;
-import pe.com.iqc.flow.documentos.domain.TipoArchivo;
+import pe.com.iqc.flow.documentos.domain.FormatoArchivo;
 import pe.com.iqc.flow.documentos.infrastructure.AlmacenArchivos;
 import pe.com.iqc.flow.documentos.infrastructure.DocumentoRepository;
 import pe.com.iqc.flow.documentos.infrastructure.PropiedadesDocumentos;
@@ -64,6 +64,7 @@ public class GestorDocumentos implements ServicioDocumentos {
   @Transactional
   @PreAuthorize("hasAuthority('documentos:subir')")
   public DocumentoReferencia subir(CategoriaDocumento categoria, String nombreOriginal, byte[] contenido) {
+    if (categoria == CategoriaDocumento.EVIDENCIA_COTIZACION) throw new ReglaNegocioException("CATEGORIA_DOCUMENTO", "Las evidencias se suben desde su cotización.");
     return guardar(categoria, nombreOriginal, contenido);
   }
 
@@ -83,8 +84,10 @@ public class GestorDocumentos implements ServicioDocumentos {
       throw new ReglaNegocioException("ARCHIVO_MUY_GRANDE",
           "El archivo supera el máximo de " + propiedades.tamanoMaximo().toMegabytes() + " MB.");
     }
-    TipoArchivo tipo = TipoArchivo.detectar(contenido)
-        .orElseThrow(() -> new ReglaNegocioException("FORMATO_NO_ADMITIDO", "Solo se admiten archivos PDF, PNG o JPEG."));
+    FormatoArchivo tipo = categoria == CategoriaDocumento.EVIDENCIA_COTIZACION
+        ? FormatoArchivo.evidencia(nombreOriginal, contenido).orElseThrow(() -> new ReglaNegocioException("FORMATO_NO_ADMITIDO",
+            "Formato no admitido. Sube PDF, imágenes, Word, Excel, PowerPoint, correos (.eml, .msg) o texto."))
+        : FormatoArchivo.estricto(contenido).orElseThrow(() -> new ReglaNegocioException("FORMATO_NO_ADMITIDO", "Solo se admiten archivos PDF, PNG o JPEG."));
     Instant ahora = Instant.now(reloj);
     ZonedDateTime fecha = ahora.atZone(ZoneOffset.UTC);
     String ruta = "%s/%d/%02d/%s.%s".formatted(actor.organizacionId(), fecha.getYear(), fecha.getMonthValue(),
@@ -152,7 +155,8 @@ public class GestorDocumentos implements ServicioDocumentos {
     Documento documento = documentos.findByIdAndOrganizacionId(id, actorActual.requerido().organizacionId())
         .orElseThrow(() -> new RecursoNoEncontradoException("Documento", id));
     // La firma de una persona no se descarga nunca: solo la usa el sistema al generar cartas (leerContenido)
-    if (documento.getCategoria() == CategoriaDocumento.FIRMA_USUARIO) throw new RecursoNoEncontradoException("Documento", id);
+    // y una evidencia solo se baja desde su cotización: lleva precios que no ve quien solo lee expedientes
+    if (documento.getCategoria() == CategoriaDocumento.FIRMA_USUARIO || documento.getCategoria() == CategoriaDocumento.EVIDENCIA_COTIZACION) throw new RecursoNoEncontradoException("Documento", id);
     // Quien solo lee certificados (rol Certificados) ve sus PDF y los logos de marca, nunca actas, declaraciones
     // ni otros documentos de expedientes; se responde como inexistente para no revelar que existe
     if (!lecturaCompleta() && !CATEGORIAS_CERTIFICADOS.contains(documento.getCategoria())) {
@@ -186,7 +190,7 @@ public class GestorDocumentos implements ServicioDocumentos {
     });
   }
 
-  private static String nombre(String original, TipoArchivo tipo) {
+  private static String nombre(String original, FormatoArchivo tipo) {
     String limpio = original == null ? "" : original.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
     if (limpio.isEmpty()) limpio = "documento." + tipo.extension();
     return limpio.length() > LARGO_MAXIMO_NOMBRE ? limpio.substring(limpio.length() - LARGO_MAXIMO_NOMBRE) : limpio;

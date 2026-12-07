@@ -107,7 +107,7 @@ class CadenaSeguimientos {
     if (!EMITEN.contains(tipo)) return;
     LocalDate desde = fechaDecision != null ? fechaDecision : LocalDate.now(reloj);
     programador.crearTareaAutomatica(new NuevaTareaAutomatica(e.getOrganizacionId(), "Entregar los certificados de " + e.getCodigo() + " al cliente",
-        "Decisión de " + legible + " del " + fecha(desde) + ". Cuando los certificados estén firmados, con los pagos conformes y la encuesta aplicada, registra la entrega.",
+        "Decisión de " + legible + " del " + fecha(desde) + ". Cuando los certificados estén firmados, con los pagos conformes, registra la entrega.",
         "ENTREGA_CERTIFICADOS", ServicioExpedientes.ENTIDAD, e.getId(), e.getClienteId(), e.getResponsableUsuarioId(),
         desde.plusDays(propiedades.diasParaEntrega()), claveEntrega(e)));
   }

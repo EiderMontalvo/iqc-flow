@@ -56,6 +56,11 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
   - Si una cotización enviada no tiene respuesta en N días, crea una tarea `RECORDATORIO_COTIZACION` para su responsable, una sola vez.
   - N se configura en `COTIZACION_DIAS_SIN_RESPUESTA` (Configuración → Comercial; 7 por defecto).
   - Si el cliente responde o la cotización se anula, la tarea se cierra sola.
+- **Evidencias** (ADR-060, para las auditorías que recibe IQC):
+  - Tipos: solicitud, cálculo de días, propuesta enviada, respuesta del cliente, contrato y otro.
+  - La solicitud analizada se guarda sola al crear; las demás, en los pasos «enviada» y «respuesta» o en cualquier momento.
+  - La cotización avisa de lo que falta según su estado, sin bloquear.
+  - No se borran: se retiran con motivo. «Descargar todas» da un ZIP con índice.
 - **Cifras de la pantalla:** borradores, enviadas sin respuesta, aceptadas del mes y conversión (aceptadas sobre respondidas, últimos 12 meses).
 - **Permisos:**
   - `cotizaciones:leer` para Comercial, Administrador y Administración y logística;
@@ -67,11 +72,11 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
 
 | Capa | Ubicación |
 |---|---|
-| Migración | `iqc-flow-api/src/main/resources/db/migration/V16__cotizaciones.sql` (`correlativos`, `cotizaciones`, `cotizaciones_items`, permisos) |
-| Dominio | `cotizaciones/domain`: `Cotizacion`, `ItemCotizacion`, `EstadoCotizacion`, `TipoServicioCotizacion` |
-| Servicio | `cotizaciones/application/ServicioCotizaciones`, `DtosCotizaciones` |
+| Migración | `iqc-flow-api/src/main/resources/db/migration/V16__cotizaciones.sql` (`correlativos`, `cotizaciones`, `cotizaciones_items`, permisos); `V31__evidencias_de_cotizaciones.sql` |
+| Dominio | `cotizaciones/domain`: `Cotizacion`, `ItemCotizacion`, `EstadoCotizacion`, `TipoServicioCotizacion`, `TipoEvidencia` |
+| Servicio | `cotizaciones/application/ServicioCotizaciones`, `ServicioEvidencias`, `DtosCotizaciones` |
 | API | `cotizaciones/api/CotizacionesController` |
-| Panel | `iqc-flow-web/src/features/quotes/` (`Cotizaciones`, `NuevaCotizacion`, `FormularioCotizacion`, `DetalleCotizacion`, `PanelSolicitud`) |
+| Panel | `iqc-flow-web/src/features/quotes/` (`Cotizaciones`, `NuevaCotizacion`, `FormularioCotizacion`, `DetalleCotizacion`, `Evidencias`, `CampoArchivo`, `PanelSolicitud`) |
 | Pruebas | `CotizacionesIT`, `AnalisisSolicitudIT`, `LectorSolicitudTest` |
 | Ejemplos HTTP | [docs/api/http/cotizaciones.http](../api/http/cotizaciones.http) |
 
@@ -82,12 +87,16 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
 | `GET /` (`estado`, `sinRespuesta`, `texto`, `clienteId`, `pagina`, `tamano`) | `cotizaciones:leer` | Lista paginada |
 | `GET /resumen` | `cotizaciones:leer` | Cifras de la pantalla |
 | `GET /{id}` | `cotizaciones:leer` | Detalle |
-| `POST /` | `cotizaciones:gestionar` | Crea en borrador y le asigna número |
+| `POST /` | `cotizaciones:gestionar` | Crea en borrador y le asigna número. En multipart (`datos`, `archivo`, `texto`) guarda además la solicitud como evidencia |
 | `PUT /{id}` | `cotizaciones:gestionar` | Edita el borrador (con `version`) |
 | `POST /{id}/envio` | `cotizaciones:gestionar` | Marca como enviada (fecha, destinatarios) |
 | `POST /{id}/respuesta` | `cotizaciones:gestionar` | Aceptada o rechazada (con motivo) |
 | `POST /{id}/anulacion` | `cotizaciones:gestionar` | Anula con motivo |
-| `POST /{id}/duplicado` | `cotizaciones:gestionar` | Copia como borrador nuevo |
+| `POST /{id}/duplicado` | `cotizaciones:gestionar` | Copia como borrador nuevo, con la solicitud |
+| `GET /{id}/evidencias` | `cotizaciones:leer` | Evidencias, también las retiradas, y las que faltan |
+| `GET /{id}/evidencias/{eid}/contenido`, `GET /{id}/evidencias/zip` | `cotizaciones:leer` | Descarga una, o todas las vigentes |
+| `POST /{id}/evidencias` (multipart: `tipo`, `archivo`, `descripcion`; 15 MB) | `cotizaciones:gestionar` | Agrega una, en cualquier estado |
+| `POST /{id}/evidencias/{eid}/retiro` | `cotizaciones:gestionar` | La retira con motivo |
 | `POST /analisis-solicitud` (multipart: `archivo` y/o `texto`; 15 MB) | `cotizaciones:gestionar` | Propuesta a partir de la solicitud (sección 2). No guarda nada |
 
 Endpoints relacionados: `GET /api/v1/padron/ruc/{n}` y `GET /api/v1/padron/dni/{n}` consultan SUNAT. Tienen caché de 12 h y

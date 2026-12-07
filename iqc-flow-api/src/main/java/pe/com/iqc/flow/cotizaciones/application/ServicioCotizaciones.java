@@ -47,6 +47,7 @@ import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespue
 import pe.com.iqc.flow.cotizaciones.domain.Cotizacion;
 import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
 import pe.com.iqc.flow.cotizaciones.domain.ItemCotizacion;
+import pe.com.iqc.flow.cotizaciones.domain.TipoEvidencia;
 import pe.com.iqc.flow.cotizaciones.infrastructure.CotizacionRepository;
 import pe.com.iqc.flow.identidad.DirectorioUsuarios;
 import pe.com.iqc.flow.identidad.UsuarioResumen;
@@ -75,10 +76,11 @@ public class ServicioCotizaciones {
   private final Bitacora bitacora;
   private final JdbcTemplate jdbc;
   private final Clock reloj;
+  private final ServicioEvidencias evidencias;
 
   public ServicioCotizaciones(CotizacionRepository cotizaciones, ConsultaClientes clientes, ServicioCatalogos catalogos,
       DirectorioUsuarios usuarios, ParametrosOrganizacion parametros, ProgramadorTareas tareas, Correlativos correlativos,
-      ActorActual actorActual, Bitacora bitacora, JdbcTemplate jdbc, Clock reloj) {
+      ActorActual actorActual, Bitacora bitacora, JdbcTemplate jdbc, Clock reloj, ServicioEvidencias evidencias) {
     this.cotizaciones = cotizaciones;
     this.clientes = clientes;
     this.catalogos = catalogos;
@@ -90,6 +92,7 @@ public class ServicioCotizaciones {
     this.bitacora = bitacora;
     this.jdbc = jdbc;
     this.reloj = reloj;
+    this.evidencias = evidencias;
   }
 
   @Transactional(readOnly = true)
@@ -115,11 +118,12 @@ public class ServicioCotizaciones {
     Map<UUID, ClienteReferencia> cli = clientes.buscarPorIds(org, page.map(Cotizacion::getClienteId).toSet());
     Map<UUID, UsuarioResumen> per = usuarios.buscarPorIds(org, page.map(Cotizacion::getResponsableId).toSet());
     Map<String, String> normas = nombresNormas();
+    Map<UUID, Integer> faltantes = evidencias.faltantes(org, page.getContent());
     return page.map(c -> new CotizacionResumen(c.getId(), c.getNumero(), cliente(cli.get(c.getClienteId()), c.getClienteId()),
         c.getTipoServicio(), c.getItems().stream().map(i -> i.getNormaCodigo() == null ? null : normas.getOrDefault(i.getNormaCodigo(), i.getNormaCodigo()))
             .filter(java.util.Objects::nonNull).distinct().toList(),
         c.getMoneda(), c.getTotal(), c.getEstado(), c.getFechaEmision(), c.getEnviadaEn(), c.getRespondidaEn(),
-        diasSinRespuesta(c), referencia(per.get(c.getResponsableId()), c.getResponsableId()), c.getVersion()));
+        diasSinRespuesta(c), referencia(per.get(c.getResponsableId()), c.getResponsableId()), faltantes.get(c.getId()), c.getVersion()));
   }
 
   @Transactional(readOnly = true)
@@ -150,7 +154,12 @@ public class ServicioCotizaciones {
 
   @Transactional
   @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
-  public CotizacionDetalle crear(SolicitudCotizacion s) {
+  public CotizacionDetalle crear(SolicitudCotizacion s) { return crear(s, List.of()); }
+
+  /**con lo que mandó el cliente para pedirla, que queda como evidencia: o se guarda todo o nada*/
+  @Transactional
+  @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
+  public CotizacionDetalle crear(SolicitudCotizacion s, List<ServicioEvidencias.Archivo> solicitud) {
     UsuarioAutenticado actor = actorActual.requerido();
     LocalDate hoy = LocalDate.now(reloj);
     String numero = correlativos.siguienteCodigo(actor.organizacionId(), "COT", hoy.getYear());
@@ -158,6 +167,7 @@ public class ServicioCotizaciones {
     aplicar(c, s, actor);
     cotizaciones.saveAndFlush(c);
     bitacora.registrar(EntradaBitacora.accion("COTIZACION_CREADA").entidad(ENTIDAD, c.getId()).estadoNuevo(Map.of("numero", numero)));
+    solicitud.forEach(a -> evidencias.guardar(c, TipoEvidencia.SOLICITUD, null, a));
     return detalle(c);
   }
 
@@ -187,6 +197,7 @@ public class ServicioCotizaciones {
             i.getDiasAuditor(), i.getMonto())).toList());
     cotizaciones.saveAndFlush(c);
     bitacora.registrar(EntradaBitacora.accion("COTIZACION_DUPLICADA").entidad(ENTIDAD, c.getId()).estadoNuevo(Map.of("origen", o.getNumero())));
+    evidencias.copiarSolicitud(o, c);
     return detalle(c);
   }
 

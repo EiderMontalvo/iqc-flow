@@ -61,7 +61,7 @@
   - **Corrección del borrador.** El borrador admite corregir la revisión y el ciclo, para clientes con historia previa a IQC Flow.
   - **Emisión.** El certificado pasa por el checklist de emisión y se firma según la política (ADR-034). Se emite con la versión `V.NN - dd/MM/yyyy` y un token aleatorio para el futuro QR (el PDF depende de D11). Exige la fecha de certificación del expediente, y al emitirse reemplaza al certificado vigente anterior de la misma norma.
   - **IQC Global.** Se registra el código que envía India y la traducción.
-  - **Entrega.** La entrega exige pagos conformes y la encuesta aplicada. Las registra Administración y logística (`entregas:gestionar`), porque la integración con pagos llegará en la Fase 3.
+  - **Entrega.** La entrega exige pagos conformes (y, hasta ADR-061, la encuesta aplicada). Las registra Administración y logística (`entregas:gestionar`), porque la integración con pagos llegará en la Fase 3.
 - ADR-038: El histórico de la plataforma anterior de certificaciones (Laravel/MariaDB) se importa con el módulo `importacion`.
   - **Origen:** lee un volcado SQL exportado por phpMyAdmin, guardado fuera del repositorio, y nunca se conecta a producción.
   - **Dos modos:**
@@ -156,3 +156,39 @@
   - Al anular, el panel obliga a elegir el caso. Los 5 anulados del 01/12 («emitido por error», recién registrados) quedaron como error de registro.
   - **Aviso a MASTER:** cada anulación o eliminación de un certificado personal genera una notificación (campana) para cada MASTER activo, salvo quien lo hizo: quién (nombre y correo), qué certificado, de quién (documento), el motivo y qué pasa en la consulta pública. Si avisar falla, la anulación no se deshace.
 - ADR-055: Certificado personal igual al original de IQC (01/12/2026). Medidas tomadas del PDF original del sistema anterior: encabezado fijo «CURSO DE AUDITOR LÍDER EN BASE A LA 17024:2012», nombre en MAYÚSCULAS a 31 pt con raya azul (182 × 2 pt) y «DNI: …» a 9 pt, «ha completado con éxito la capacitación (de transición interna) en», norma a 27 pt, sistema de gestión a 17 pt, tema a 12 pt y detalle a 10 pt. Esquema de datos como el original: **curso = sistema de gestión**, subtítulo = línea opcional «En relación con …», descripción = tema + detalle (una línea por renglón). El lector de PDF toma el curso bajo la norma (no el encabezado) y el panel rechaza un número de norma en «curso». Los 12 certificados del 01/12 que tenían «ISO 9001:2026» o «ISO 14001:2026» como curso se corrigieron y se regeneraron.
+- ADR-056: Correos con diseño y bandeja como app (07/12/2026). Pedido del usuario.
+  - **Lo que sale** lleva dos versiones del mismo mensaje (`multipart/alternative`): texto plano y HTML con la firma de la empresa. El logo viaja dentro del correo (`cid:`), no se descarga de fuera. La plantilla es un HTML propio (`resources/correos/plantilla.html`) rellenado por `PlantillaCorreo`: para una sola plantilla no compensa sumar Thymeleaf ni MJML. Lo que escribe la persona se escapa entero; solo se convierten párrafos, saltos de línea y enlaces http(s). Vale para respuestas, correos nuevos, cartas y la prueba de Configuración.
+  - **Lo que entra** se guarda como texto plano (y el `.eml` original). Cómo se muestra: ver ADR-058.
+  - **Rutas nuevas:** `GET /correos/enviados` (correos:leer; no incluye las cartas, que tienen su propio registro), `POST /correos/vista-previa` y `GET /correos/cuentas` (correos:responder). La última corrige que solo MASTER podía responder: el panel pedía las cuentas a `/correos/estado`, que exige correos:configurar.
+  - **El panel se despliega después de la API:** usa esas tres rutas.
+- ADR-057: La publicación lee cada esquema y norma una vez por pasada (07/12/2026). Antes los consultaba por cada certificado, cada minuto. La memoria dura solo la pasada: un cambio en el catálogo se publica en la siguiente.
+- ADR-058: Los correos recibidos se ven con su formato (07/12/2026). Pedido del usuario: logos, negritas, enlaces y firmas. Reemplaza la regla de mostrar siempre texto plano.
+  - **Sin migración:** `GET /correos/bandeja/{id}/contenido` (correos:leer) lo arma al abrir el correo, desde el `.eml` guardado; sirve también para los anteriores. Buscar, clasificar y la IA siguen con el texto.
+  - **Dos barreras.** La API limpia el HTML con jsoup y listas permitidas de etiquetas, atributos y estilos (`HtmlRecibido`). El panel lo muestra en un `iframe` sin `allow-scripts` y con una CSP que solo deja imágenes.
+  - **Imágenes.** Las que viajan en el correo (`cid:`) se incrustan si sus bytes son de imagen (hasta 6 MB por correo) y dejan de listarse como adjuntos. Las externas van solo por https, sin píxeles de seguimiento, y se cargan al abrir; en lo no deseado, solo con «Mostrar imágenes». Cargarlas revela la apertura y la IP a quien las aloja: se aceptó para que los logos se vean sin un clic.
+  - **SOSPECHOSO** se queda en texto, sin enlaces.
+- ADR-059: Adjuntos al redactar y responder (07/12/2026). Pedido del usuario: añadir una carta, un PDF o una imagen.
+  - **Rutas:** `POST /correos/enviados` y `POST /correos/bandeja/{id}/respuestas` aceptan además `multipart/form-data` (`datos` en JSON y `archivos`); el JSON solo sigue valiendo. `GET /correos/enviados/{id}/adjuntos/{indice}` los descarga.
+  - **Topes:** 10 archivos y 15 MB en total, porque al codificarse crecen un tercio y muchos buzones cortan en 25 MB. No se admiten programas. Todo se revisa antes de enviar: o sale el correo entero o no sale.
+  - **Se guardan** (V30): los datos en `correos_enviados.adjuntos` y el contenido en `correos_enviados_adjuntos`.
+  - **Una carta es un PDF más:** el panel lo descarga con el permiso cartas:leer y lo adjunta. El módulo de correos no depende del de cartas, así que ese envío no queda en `cartas_envios`: la carta solo figura como «Enviada» si se manda desde Cartas.
+  - La espera de la respuesta SMTP sube de 15 a 60 s: el servidor revisa los adjuntos antes de aceptar, y cortar antes daría por fallido un correo que sí salió.
+- ADR-060: Evidencias de cada cotización (07/12/2026, V31). Pedido del usuario: guardar imágenes y documentos de la cotización para las auditorías que recibe IQC.
+  - **Cuándo:** al crearla se guarda sola la solicitud analizada (archivo y texto, en la misma transacción); los pasos «enviada» y «respuesta» ofrecen adjuntar la suya; y se agregan en cualquier estado, aunque los demás datos ya no se editen.
+  - **Avisa, no bloquea.** `TipoEvidencia.esperadasEn(estado)` dice qué se espera: solicitud en borrador; cálculo de días y propuesta al enviarla; respuesta al responder; contrato si se acepta. La lista y el detalle muestran lo que falta.
+  - **No se borran:** se retiran con motivo, y la fila y el archivo se conservan. Quedan en bitácora quién y cuándo, y la huella SHA-256.
+  - **Permisos de cotizaciones,** no de documentos: la categoría `EVIDENCIA_COTIZACION` no se sube ni se descarga por `/documentos`, porque lleva precios.
+  - **Formatos:** además de PDF, PNG y JPEG, los que mandan los clientes (WebP, HEIC, Office sin macros, .eml, .msg, texto), si el contenido corresponde a la extensión (`FormatoArchivo`). Siempre se descargan, nunca se abren en el panel. El resto de documentos sigue con PDF, PNG y JPEG.
+  - **ZIP para el auditor:** una carpeta por tipo y un índice en Excel, solo con las vigentes.
+  - **Duplicar** copia la solicitud, no el resto: la propuesta y la respuesta son de cada cotización.
+  - **El panel se despliega después de la API.**
+- ADR-061: Encuestas de satisfacción del cliente (07/12/2026, V32, módulo `encuestas`). Pedido del usuario: recopilar información para analítica y tener evidencia de que los clientes están satisfechos. Son opcionales y una empresa no puede responder varias veces la suya.
+  - **Una por empresa, servicio y año.** Servicios: certificación, vigilancia, recertificación u otro. Lo impide un índice único, no solo la pantalla. Anular una sin responder permite crear otra.
+  - **Se responde una sola vez,** sin cuenta, con un enlace de 192 bits al azar en el portal de consultas del país (`/encuesta/<token>`). De varios envíos simultáneos se guarda el primero. Un disparador de la base impide cambiar o borrar una respuesta: es evidencia.
+  - **No bloquea la entrega del certificado.** Cambia lo dicho en ADR-037 y difiere del procedimiento DDC-PRO-003, que la pide antes de entregar. El campo `encuestaAplicada` del expediente queda solo como dato.
+  - **Preguntas propias** (no había formulario aprobado), en `domain/Pregunta`: seis de 1 a 5, recomendación de 0 a 10 y comentario. Solo la satisfacción general es obligatoria; el resto admite «no aplica». Cada respuesta guarda la versión del cuestionario: si cambia el sentido de una pregunta, se sube `Pregunta.VERSION`.
+  - **Indicadores:** satisfechos (4 o 5 en satisfacción general), recomendación neta (9 y 10 menos 0 a 6), promedio por pregunta, y por servicio y norma. Las normas se copian al crear la encuesta, para que los resultados no cambien con los certificados.
+  - **Respuesta baja** (alguna nota de 1 o 2, o recomendación de 6 o menos): crea una tarea de llamada a quien la envió. No abre una queja: eso sigue su proceso formal.
+  - **Permisos** `encuestas:leer` y `encuestas:gestionar` para Administrador, Comercial y Administración. Quien audita no las ve, porque el cliente opina sobre el equipo auditor.
+  - **Plazo** de 45 días (`iqc.encuestas.dias-para-responder`), que se renueva en cada envío.
+  - **Despliegue:** API, luego los portales y al final el panel, para que ningún enlace enviado llegue a un portal que no lo entiende.

@@ -333,7 +333,7 @@ public class ServicioCertificados {
     return condiciones(e);
   }
 
-  /**registra la entrega de todos los certificados del expediente; exige pagos conformes y la encuesta aplicada*/
+  /**registra la entrega de todos los certificados del expediente; exige pagos conformes*/
   @Transactional
   @PreAuthorize("hasAuthority('entregas:gestionar')")
   public List<CertificadoRespuesta> entregar(UUID expedienteId, SolicitudEntrega s) {
@@ -361,7 +361,6 @@ public class ServicioCertificados {
   private CondicionesEntrega condiciones(Expediente e) {
     List<String> pendientes = new ArrayList<>();
     if (!e.isPagosConformes()) pendientes.add("los pagos y documentos administrativos no están conformes");
-    if (!e.isEncuestaAplicada()) pendientes.add("falta aplicar la encuesta de satisfacción");
     boolean decideIndia = presentador.decideIndia(e.getEsquemaCodigo());
     EstadoExpediente listo = decideIndia ? EstadoExpediente.TRADUCIDO : EstadoExpediente.EMITIDO;
     if (e.getEstado() != listo) pendientes.add("el expediente debe estar en " + listo + " (está en " + e.getEstado() + ")");

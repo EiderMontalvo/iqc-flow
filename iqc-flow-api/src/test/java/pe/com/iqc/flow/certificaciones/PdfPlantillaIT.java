@@ -90,7 +90,7 @@ class PdfPlantillaIT extends PruebaIntegracion {
 
     byte[] vista = mvc.perform(get("/api/v1/certificados-personales/{id}/vista-previa-plantilla", id).session(master))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
-    assertThat(textoDe(vista)).contains("José Pérez Quispe", "DNI 45678912", "ISO 37001:2016", "16 horas", "IQC/PE/ABM9002");
+    assertThat(textoDe(vista)).contains("JOSÉ PÉREZ QUISPE", "DNI: 45678912", "ISO 37001:2016", "16 horas", "IQC/PE/ABM9002");
 
     String generado = enviar(post("/api/v1/certificados-personales/" + id + "/pdf-plantilla"), master, "", 200);
     assertThat((Boolean) JsonPath.read(generado, "$.tienePdf")).isTrue();
@@ -126,7 +126,7 @@ class PdfPlantillaIT extends PruebaIntegracion {
     byte[] personal = enviarPdf("/api/v1/certificados-personales/vista-previa-borrador", """
         {"codigoPais": "PE", "tipoDocumento": "DNI", "numeroDocumento": "45678912", "nombres": "José Pérez Quispe",
          "codigo": "IQC/PE/ABM9003", "curso": "Curso de auditor líder", "normaReferencia": "ISO 37001", "normaAnio": "2016"}""");
-    assertThat(textoDe(personal)).contains("José Pérez Quispe", "ISO 37001:2016", "IQC/PE/ABM9003");
+    assertThat(textoDe(personal)).contains("JOSÉ PÉREZ QUISPE", "ISO 37001:2016", "IQC/PE/ABM9003");
 
     // sin nada escrito todavía: el PDF sale con guiones en lugar de fallar
     assertThat(textoDe(enviarPdf("/api/v1/certificados-personales/vista-previa-borrador", "{}"))).contains("—");

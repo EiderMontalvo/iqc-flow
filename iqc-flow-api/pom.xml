@@ -22,6 +22,7 @@
     <spring-modulith.version>2.1.2</spring-modulith.version>
     <zxing.version>3.5.3</zxing.version>
     <poi.version>5.4.1</poi.version>
+    <jsoup.version>1.22.1</jsoup.version>
     <pdfbox.version>3.0.8</pdfbox.version>
     <awssdk.version>2.57.5</awssdk.version>
   </properties>
@@ -105,6 +106,12 @@
     <dependency>
       <groupId>org.eclipse.angus</groupId>
       <artifactId>angus-mail</artifactId>
+    </dependency>
+    <!-- limpia el HTML de los correos recibidos antes de mostrarlo -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <version>${jsoup.version}</version>
     </dependency>
     <!-- Sesiones en PostgreSQL: sobreviven a reinicios y se comparten entre varias instancias -->
     <dependency>

@@ -22,10 +22,13 @@ import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
 import pe.com.iqc.flow.correos.EnvioCorreo;
+import pe.com.iqc.flow.correos.EnvioCorreo.Adjunto;
 import pe.com.iqc.flow.correos.EnvioCorreo.Mensaje;
 import pe.com.iqc.flow.correos.TipoCorreo;
+import pe.com.iqc.flow.correos.application.DtosBandeja.AdjuntoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ClienteLigado;
 import pe.com.iqc.flow.correos.application.DtosBandeja.Contadores;
+import pe.com.iqc.flow.correos.application.DtosBandeja.ContenidoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoDetalle;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnviado;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoResumen;
@@ -38,10 +41,14 @@ import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoSincronizacion;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudActualizacion;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudEnvio;
 import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudRespuesta;
+import pe.com.iqc.flow.correos.application.DtosBandeja.SolicitudVistaPrevia;
+import pe.com.iqc.flow.correos.application.DtosBandeja.VistaPrevia;
 import pe.com.iqc.flow.correos.domain.EstadoCorreo;
 import pe.com.iqc.flow.correos.domain.OrigenTipo;
 import pe.com.iqc.flow.correos.infrastructure.AnalizadorMime;
 import pe.com.iqc.flow.correos.infrastructure.AnalizadorMime.AdjuntoContenido;
+import pe.com.iqc.flow.correos.infrastructure.HtmlRecibido;
+import pe.com.iqc.flow.correos.infrastructure.PlantillaCorreo;
 import pe.com.iqc.flow.correos.infrastructure.PropiedadesCorreo;
 import pe.com.iqc.flow.correos.infrastructure.RepositorioCorreos;
 import pe.com.iqc.flow.correos.infrastructure.RepositorioCorreos.Criterios;
@@ -67,9 +74,10 @@ public class ServicioBandeja {
   private final ActorActual actor;
   private final Clock reloj;
   private final DecisorTipoCorreo decisor;
+  private final PlantillaCorreo plantilla;
 
   public ServicioBandeja(RepositorioCorreos repositorio, ConsultaClientes clientes, EnvioCorreo envio, SincronizadorCorreos sincronizador, PropiedadesCorreo propiedades,
-      Bitacora bitacora, ActorActual actor, Clock reloj, DecisorTipoCorreo decisor) {
+      Bitacora bitacora, ActorActual actor, Clock reloj, DecisorTipoCorreo decisor, PlantillaCorreo plantilla) {
     this.repositorio = repositorio;
     this.clientes = clientes;
     this.envio = envio;
@@ -79,6 +87,7 @@ public class ServicioBandeja {
     this.actor = actor;
     this.reloj = reloj;
     this.decisor = decisor;
+    this.plantilla = plantilla;
   }
 
   /**un archivo para descargar: el nombre ya está saneado*/
@@ -103,6 +112,19 @@ public class ServicioBandeja {
     return new CorreoDetalle(c.id(), c.cuenta(), c.remitenteCorreo(), c.remitenteNombre(), c.para(), c.cc(), c.asunto(), c.fecha(), c.texto(), c.textoTruncado(), c.tipo(),
         c.origenTipo(), c.motivoTipo(), c.estado(), c.responsableId(), cliente, c.tieneEml(), RepositorioCorreos.adjuntos(c.adjuntos()), repositorio.hilo(c),
         repositorio.respuestasDe(org, id), c.version());
+  }
+
+  /**el correo con su formato original, limpio. Uno SOSPECHOSO se queda en texto: su formato es justo lo que engaña*/
+  @PreAuthorize("hasAuthority('correos:leer')")
+  public ContenidoCorreo contenido(UUID id) {
+    UUID org = actor.requerido().organizacionId();
+    ContenidoCorreo soloTexto = new ContenidoCorreo(null, 0, List.of());
+    if (exigir(org, id).tipo() == TipoCorreo.SOSPECHOSO) return soloTexto;
+    try {
+      return repositorio.eml(org, id).map(HtmlRecibido::limpiar).map(l -> new ContenidoCorreo(l.html(), l.imagenesExternas(), l.incrustados())).orElse(soloTexto);
+    } catch (IllegalArgumentException e) {
+      return soloTexto;
+    }
   }
 
   @PreAuthorize("hasAuthority('correos:responder')")
@@ -210,28 +232,57 @@ public class ServicioBandeja {
   }
 
   @PreAuthorize("hasAuthority('correos:responder')")
-  public CorreoEnviado responder(UUID id, SolicitudRespuesta s) {
+  public CorreoEnviado responder(UUID id, SolicitudRespuesta s, List<Adjunto> archivos) {
+    List<Adjunto> adjuntos = AdjuntosSalientes.revisar(archivos);
     UsuarioAutenticado usuario = actor.requerido();
     FilaCorreo c = exigir(usuario.organizacionId(), id);
     if (c.remitenteCorreo() == null || !c.remitenteCorreo().contains("@")) throw new ReglaNegocioException("SIN_REMITENTE", "El correo no trae una dirección a la que responder.");
     String cuenta = s.cuenta() == null || s.cuenta().isBlank() ? c.cuenta() : s.cuenta();
     String asunto = s.asunto() == null || s.asunto().isBlank() ? asuntoDeRespuesta(c.asunto()) : s.asunto().strip();
-    String mensajeId = envio.enviar(cuenta, new Mensaje(c.remitenteCorreo(), asunto, s.cuerpo(), c.messageId(), c.messageId() == null ? null : ultimasReferencias(c.referencias())));
-    UUID enviadoId = repositorio.guardarEnviado(usuario.organizacionId(), id, cuenta, mensajeId, c.messageId(), c.remitenteCorreo(), asunto, s.cuerpo(), usuario.id());
+    String mensajeId = envio.enviar(cuenta, new Mensaje(c.remitenteCorreo(), asunto, s.cuerpo(), c.messageId(), c.messageId() == null ? null : ultimasReferencias(c.referencias()), adjuntos));
+    UUID enviadoId = repositorio.guardarEnviado(usuario.organizacionId(), id, cuenta, mensajeId, c.messageId(), c.remitenteCorreo(), asunto, s.cuerpo(), usuario.id(), adjuntos);
     boolean atendido = Boolean.TRUE.equals(s.marcarAtendido());
     if (atendido) repositorio.marcarAtendido(usuario.organizacionId(), id);
     bitacora.registrar(EntradaBitacora.accion("CORREO_RESPONDIDO").entidad("CORREO_RECIBIDO", id)
-        .estadoNuevo(Map.of("cuenta", cuenta, "destino", ServicioCorreos.enmascarar(c.remitenteCorreo()), "marcadoAtendido", atendido)));
-    return new CorreoEnviado(enviadoId, cuenta, c.remitenteCorreo(), asunto, s.cuerpo(), mensajeId, id, usuario.id(), reloj.instant());
+        .estadoNuevo(Map.of("cuenta", cuenta, "destino", ServicioCorreos.enmascarar(c.remitenteCorreo()), "marcadoAtendido", atendido, "adjuntos", adjuntos.size())));
+    return new CorreoEnviado(enviadoId, cuenta, c.remitenteCorreo(), asunto, s.cuerpo(), mensajeId, id, usuario.id(), reloj.instant(), descritos(adjuntos));
   }
 
   @PreAuthorize("hasAuthority('correos:responder')")
-  public CorreoEnviado enviarNuevo(SolicitudEnvio s) {
+  public CorreoEnviado enviarNuevo(SolicitudEnvio s, List<Adjunto> archivos) {
+    List<Adjunto> adjuntos = AdjuntosSalientes.revisar(archivos);
     UsuarioAutenticado usuario = actor.requerido();
-    String mensajeId = envio.enviar(s.cuenta(), new Mensaje(s.para(), s.asunto().strip(), s.cuerpo()));
-    UUID enviadoId = repositorio.guardarEnviado(usuario.organizacionId(), null, s.cuenta(), mensajeId, null, s.para(), s.asunto().strip(), s.cuerpo(), usuario.id());
-    bitacora.registrar(EntradaBitacora.accion("CORREO_ENVIADO").entidad("CORREO_ENVIADO", enviadoId).estadoNuevo(Map.of("cuenta", s.cuenta(), "destino", ServicioCorreos.enmascarar(s.para()))));
-    return new CorreoEnviado(enviadoId, s.cuenta(), s.para(), s.asunto().strip(), s.cuerpo(), mensajeId, null, usuario.id(), reloj.instant());
+    String mensajeId = envio.enviar(s.cuenta(), new Mensaje(s.para(), s.asunto().strip(), s.cuerpo(), adjuntos));
+    UUID enviadoId = repositorio.guardarEnviado(usuario.organizacionId(), null, s.cuenta(), mensajeId, null, s.para(), s.asunto().strip(), s.cuerpo(), usuario.id(), adjuntos);
+    bitacora.registrar(EntradaBitacora.accion("CORREO_ENVIADO").entidad("CORREO_ENVIADO", enviadoId)
+        .estadoNuevo(Map.of("cuenta", s.cuenta(), "destino", ServicioCorreos.enmascarar(s.para()), "adjuntos", adjuntos.size())));
+    return new CorreoEnviado(enviadoId, s.cuenta(), s.para(), s.asunto().strip(), s.cuerpo(), mensajeId, null, usuario.id(), reloj.instant(), descritos(adjuntos));
+  }
+
+  private static List<AdjuntoCorreo> descritos(List<Adjunto> adjuntos) {
+    List<AdjuntoCorreo> salida = new ArrayList<>();
+    for (Adjunto a : adjuntos) salida.add(new AdjuntoCorreo(salida.size(), a.nombre(), a.tipoContenido(), a.contenido().length));
+    return salida;
+  }
+
+  @PreAuthorize("hasAuthority('correos:leer')")
+  public Descarga adjuntoEnviado(UUID enviadoId, int indice) {
+    return repositorio.adjuntoEnviado(actor.requerido().organizacionId(), enviadoId, indice).map(a -> new Descarga(a.nombre(), a.tipoContenido(), a.contenido()))
+        .orElseThrow(() -> new RecursoNoEncontradoException("Adjunto", indice));
+  }
+
+  @PreAuthorize("hasAuthority('correos:leer')")
+  public RespuestaPaginada<CorreoEnviado> enviados(String cuenta, String texto, int pagina, int tamano) {
+    var p = repositorio.enviados(actor.requerido().organizacionId(), vacioANulo(cuenta), texto, pagina, tamano);
+    return RespuestaPaginada.de(new PageImpl<>(p.filas(), PageRequest.of(pagina, tamano), p.total()));
+  }
+
+  /**el correo con su diseño, tal como se enviaría desde esa cuenta*/
+  @PreAuthorize("hasAuthority('correos:responder')")
+  public VistaPrevia vistaPrevia(SolicitudVistaPrevia s) {
+    var cuenta = propiedades.cuentas().get(s.cuenta().toLowerCase(java.util.Locale.ROOT));
+    if (cuenta == null) throw new ReglaNegocioException("CORREO_CUENTA_DESCONOCIDA", "No existe la cuenta de correo «" + s.cuenta() + "».");
+    return new VistaPrevia(plantilla.paraVer(s.cuerpo(), cuenta.usuario()));
   }
 
   private FilaCorreo exigir(UUID org, UUID id) {

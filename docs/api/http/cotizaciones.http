@@ -92,3 +92,22 @@ X-XSRF-TOKEN: {{sesion.response.body.$.token}}
 ### 10. Duplicar (borrador nuevo con otro número)
 POST {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/duplicado
 X-XSRF-TOKEN: {{sesion.response.body.$.token}}
+
+### 11. Agregar una evidencia (tipo: SOLICITUD, CALCULO_DIAS, PROPUESTA, RESPUESTA, CONTRATO, OTRO)
+POST {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/evidencias
+Content-Type: multipart/form-data; boundary=limite
+X-XSRF-TOKEN: {{sesion.response.body.$.token}}
+
+--limite
+Content-Disposition: form-data; name="tipo"
+
+RESPUESTA
+--limite
+Content-Disposition: form-data; name="archivo"; filename="respuesta.txt"
+Content-Type: text/plain
+
+Aceptamos la propuesta.
+--limite--
+
+### 12. Evidencias y lo que falta
+GET {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/evidencias

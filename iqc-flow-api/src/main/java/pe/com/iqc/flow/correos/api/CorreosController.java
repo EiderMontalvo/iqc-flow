@@ -31,6 +31,10 @@ public class CorreosController {
   @Operation(summary = "Las cuentas de correo del servidor y si tienen credenciales, sin sus contraseñas (correos:configurar)")
   public List<Estado> estados() { return servicio.estados(); }
 
+  @GetMapping("/api/v1/correos/cuentas")
+  @Operation(summary = "Las cuentas desde las que se puede escribir (correos:responder)")
+  public List<Estado> cuentas() { return servicio.cuentasParaEnviar(); }
+
   @PostMapping("/api/v1/correos/prueba")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   @Operation(summary = "Envía un correo de prueba a la dirección indicada con la cuenta elegida (correos:configurar)")

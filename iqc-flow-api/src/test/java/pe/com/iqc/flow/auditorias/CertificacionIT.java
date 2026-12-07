@@ -125,7 +125,7 @@ class CertificacionIT extends PruebaIntegracion {
     assertThat((String) JsonPath.read(ficha, "$.estado")).isEqualTo("EMITIDO");
     int version = JsonPath.read(ficha, "$.version");
 
-    // Entrega bloqueada hasta que Administración registre pagos conformes y la encuesta
+    // Entrega bloqueada hasta que Administración registre pagos conformes; la encuesta es opcional
     mvc.perform(post("/api/v1/expedientes/{id}/entrega", id).session(logistica).with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content("{\"medio\": \"DIGITAL\", \"version\": %d}".formatted(version)))
         .andExpect(jsonPath("$.codigo").value("ENTREGA_BLOQUEADA"));
@@ -133,11 +133,11 @@ class CertificacionIT extends PruebaIntegracion {
         "{\"pagosConformes\": true, \"encuestaAplicada\": true, \"version\": %d}".formatted(version), 403);
     mvc.perform(put("/api/v1/expedientes/{id}/condiciones-entrega", id).session(logistica).with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"pagosConformes\": true, \"encuestaAplicada\": false, \"version\": %d}".formatted(version)))
+            .content("{\"pagosConformes\": false, \"encuestaAplicada\": true, \"version\": %d}".formatted(version)))
         .andExpect(jsonPath("$.puedeEntregarse").value(false))
-        .andExpect(jsonPath("$.pendientes", contains("falta aplicar la encuesta de satisfacción")));
+        .andExpect(jsonPath("$.pendientes", contains("los pagos y documentos administrativos no están conformes")));
     enviar(put("/api/v1/expedientes/" + id + "/condiciones-entrega"), logistica,
-        "{\"pagosConformes\": true, \"encuestaAplicada\": true, \"version\": %d}".formatted(version + 1), 200);
+        "{\"pagosConformes\": true, \"encuestaAplicada\": false, \"version\": %d}".formatted(version + 1), 200);
     mvc.perform(post("/api/v1/expedientes/{id}/entrega", id).session(logistica).with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content("{\"medio\": \"DIGITAL\", \"version\": %d}".formatted(version + 2)))
         .andExpect(status().isOk())

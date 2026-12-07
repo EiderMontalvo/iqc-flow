@@ -18,5 +18,7 @@ public enum CategoriaDocumento {
   CARTA_PDF,
   /**imagen de la firma de una persona; solo la lee el sistema al generar documentos, nunca se descarga*/
   FIRMA_USUARIO,
+  /**prueba guardada en una cotización; se sube y se descarga solo desde ella, con los permisos de cotizaciones*/
+  EVIDENCIA_COTIZACION,
   OTRO
 }

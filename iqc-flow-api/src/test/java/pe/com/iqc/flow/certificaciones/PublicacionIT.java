@@ -2,6 +2,9 @@ package pe.com.iqc.flow.certificaciones;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -33,8 +36,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import pe.com.iqc.flow.PruebaIntegracion;
+import pe.com.iqc.flow.catalogos.ServicioCatalogos;
 import pe.com.iqc.flow.certificaciones.application.PublicadorCertificados;
 import pe.com.iqc.flow.certificaciones.application.PublicadorCertificados.ResultadoPublicacion;
 import pe.com.iqc.flow.identidad.domain.CodigosRol;
@@ -45,6 +50,7 @@ class PublicacionIT extends PruebaIntegracion {
   private static final byte[] PDF = "%PDF-1.4\n% certificado de prueba\n%%EOF".getBytes(StandardCharsets.US_ASCII);
 
   @Autowired PublicadorCertificados publicador;
+  @MockitoSpyBean ServicioCatalogos catalogos;
 
   private MockHttpSession master;
   private MockHttpSession comercial;
@@ -225,6 +231,25 @@ class PublicacionIT extends PruebaIntegracion {
     mvc.perform(get("/api/v1/certificados/{id}/qr", borrador).session(master))
         .andExpect(jsonPath("$.codigo").value("CERTIFICADO_NO_EMITIDO"));
     assertThat(publicador.publicar(false).revisados()).isZero();
+  }
+
+  @Test
+  void cadaPasadaLeeUnaSolaVezElEsquemaYLaNormaQueCompartenLosCertificados() throws Exception {
+    registrar(clienteEcuador, "PE-SAE-00720240211", null);
+    registrar(clienteEcuador, "PE-SAE-00820240211", null);
+    registrar(clienteEcuador, "PE-SAE-00920240211", null);
+
+    clearInvocations(catalogos);
+    assertThat(publicador.publicar(true).publicados()).isEqualTo(3);
+    verify(catalogos, times(1)).esquema("SAE");
+    verify(catalogos, times(1)).buscarEdicion("ISO_14001", "2015");
+    assertThat(jdbc.queryForList("SELECT DISTINCT norma_designacion FROM consultas_latam.certificados_publicos", String.class))
+        .containsExactly("ISO 14001:2015");
+
+    // La siguiente pasada vuelve a leer el catálogo: un cambio en él no queda oculto
+    clearInvocations(catalogos);
+    assertThat(publicador.publicar(false).sinCambios()).isEqualTo(3);
+    verify(catalogos, times(1)).esquema("SAE");
   }
 
   private String registrar(String cliente, String codigo, String pdf) throws Exception {

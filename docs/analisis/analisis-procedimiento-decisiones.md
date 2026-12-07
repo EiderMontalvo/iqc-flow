@@ -57,6 +57,8 @@ Auditor líder entrega el informe
 
 La entrega exige pagos conformes **y** la encuesta de satisfacción aplicada. Esto confirma la regla de pago detectada en `PROCESO COMERCIAL.xlsx`: será una condición bloqueante, que solo una persona autorizada puede liberar y que queda registrada en la bitácora.
 
+> **Cambio del 07/12/2026 (ADR-061):** por decisión del usuario la encuesta es opcional y ya no bloquea la entrega en el sistema; solo la bloquean los pagos. El procedimiento escrito todavía la exige.
+
 ## 3. Código único del certificado
 
 Formato: `PE-INA-00120210111` = **A** `PE` · **B** `INA` · **C** `001` · **D** `2021` · **E** `01` · **F** `1` · **G** `1`.

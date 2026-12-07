@@ -10,10 +10,12 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
+import pe.com.iqc.flow.cotizaciones.domain.TipoEvidencia;
 import pe.com.iqc.flow.cotizaciones.domain.TipoServicioCotizacion;
 
 public final class DtosCotizaciones {
@@ -43,6 +45,18 @@ public final class DtosCotizaciones {
   public record SolicitudAnulacion(@NotBlank @Size(max = 1000) String motivo, long version) {
   }
 
+  public record SolicitudRetiro(@NotBlank @Size(max = 500) String motivo) {
+  }
+
+  /**los tres últimos, solo si se retiró (la evidencia se conserva). sha256: huella para probar que el archivo no cambió*/
+  public record Evidencia(UUID id, TipoEvidencia tipo, String nombre, String tipoContenido, long tamano, String sha256, String descripcion, Referencia subidaPor, Instant subidaEn,
+      Referencia retiradaPor, Instant retiradaEn, String motivoRetiro) {
+  }
+
+  /**faltantes: lo que se espera según el estado y aún no está; es un aviso, no bloquea nada*/
+  public record EvidenciasCotizacion(List<Evidencia> evidencias, List<TipoEvidencia> faltantes) {
+  }
+
   public record Referencia(UUID id, String nombre) {
   }
 
@@ -56,7 +70,7 @@ public final class DtosCotizaciones {
   /**diasSinRespuesta: solo en ENVIADA (días desde el envío); vence: fecha de fin de validez*/
   public record CotizacionResumen(UUID id, String numero, ClienteCotizacion cliente, TipoServicioCotizacion tipoServicio,
       List<String> normas, String moneda, BigDecimal total, EstadoCotizacion estado, LocalDate fechaEmision,
-      LocalDate enviadaEn, LocalDate respondidaEn, Integer diasSinRespuesta, Referencia responsable, long version) {
+      LocalDate enviadaEn, LocalDate respondidaEn, Integer diasSinRespuesta, Referencia responsable, int evidenciasFaltantes, long version) {
   }
 
   public record CotizacionDetalle(UUID id, String numero, ClienteCotizacion cliente, String contactoNombre, String contactoCorreo,
