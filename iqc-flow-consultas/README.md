@@ -12,7 +12,7 @@ Es el reemplazo del portal Laravel anterior (`/home/iqc/consultas`) y forma part
 |---|---|
 | `iqc-flow-api` | API Spring Boot. Publica los certificados en las bases públicas y expone `/api/v1/publico/consultas/{portal}` |
 | `iqc-flow-web` | Panel interno donde IQC registra y gestiona los certificados |
-| **`iqc-flow-consultas`** | Este portal: sitio estático que solo lee la API pública |
+| **`iqc-flow-consultas`** | Este portal: sitio estático que lee la API pública. Lo único que envía es la respuesta de una encuesta |
 
 Hay **dos compilaciones** del mismo código:
 
@@ -27,12 +27,13 @@ Hay **dos compilaciones** del mismo código:
 
 ### Rutas
 
-El portal no usa enrutador: tiene dos rutas, resueltas en `src/App.tsx`.
+El portal no usa enrutador: tiene tres rutas, resueltas en `src/App.tsx`.
 
 | Ruta | Vista | Origen típico |
 |---|---|---|
 | `/` | `vistas/Verificacion.tsx`: formulario a pantalla completa | Alguien escribe el documento y el código, casi siempre en computadora |
 | `/<token>` | `vistas/VistaQr.tsx`: muestra directamente el certificado | Escaneo del QR impreso en el certificado, casi siempre en el celular |
+| `/encuesta/<token>` | `vistas/VistaEncuesta.tsx`: encuesta de satisfacción, que cada empresa responde una sola vez (ADR-061) | Enlace del correo que IQC envía desde el panel |
 | `/personal-pdf/<token>` | Ninguna: Apache redirige a la API | URL impresa en los PDF de certificados personales antiguos |
 
 Los QR y las URL ya impresas **no pueden romperse**. Por eso el `.htaccess` envía a `index.html` toda ruta que no sea un archivo.
@@ -71,12 +72,13 @@ Los QR y las URL ya impresas **no pueden romperse**. Por eso el `.htaccess` env�
 ```
 src/
 ├── main.tsx                 Punto de entrada: título de la pestaña y montaje de React
-├── App.tsx                  Elige la vista según la ruta (portada o QR)
+├── App.tsx                  Elige la vista según la ruta (portada, QR o encuesta)
 ├── config/
 │   └── portal.ts            Portal (PE/LATAM), URL de la API, marca, textos del formulario, límites
 ├── api/
 │   ├── tipos.ts             Contrato de la API pública (Empresarial, Personal, Resultado)
-│   └── consultas.ts         verificar(), porQr(), URL de los PDF y ErrorConsulta (mensajes para el usuario)
+│   ├── consultas.ts         verificar(), porQr(), URL de los PDF y ErrorConsulta (mensajes para el usuario)
+│   └── encuestas.ts         verEncuesta(), responderEncuesta()
 ├── lib/                     Funciones puras, sin React
 │   ├── fechas.ts            Formato de fechas en español
 │   ├── situaciones.ts       Estado → palabra, color y frase del veredicto
@@ -88,11 +90,13 @@ src/
 ├── componentes/
 │   ├── FormularioVerificacion.tsx
 │   ├── estructura/          Banda (cabecera), Fondo (símbolo IQC)
+│   ├── encuesta/            Escala (una pregunta con radios nativos)
 │   ├── certificado/         Hoja, Sello, Dato/TextoLargo, Resultados (hoja empresarial y personal)
 │   └── avisos/              Toast (errores del formulario) y Aviso (errores dentro del contenido)
 ├── vistas/
 │   ├── Verificacion.tsx     Portada y resultado de la verificación manual
-│   └── VistaQr.tsx          Resultado de un QR
+│   ├── VistaQr.tsx          Resultado de un QR
+│   └── VistaEncuesta.tsx    Encuesta de satisfacción
 └── estilos/                 CSS por responsabilidad; index.css los importa en orden de cascada.
                              tokens.css trae el sistema de diseño compartido (../iqc-flow-diseno)
 ```

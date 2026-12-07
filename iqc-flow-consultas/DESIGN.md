@@ -375,6 +375,11 @@ Fondo oscuro casi opaco, borde blanco al 10 % e ícono de alerta en toast-icono.
 ### Aviso
 Bloque claro en tonos de rojo, usado solo dentro de la zona de resultados (por ejemplo, un QR inexistente). Nunca va sobre la cabecera.
 
+### Encuesta
+- **Una sola página** sobre fondo claro, con la cabecera compacta. Preguntas numeradas, separadas por un filete, sin tarjetas.
+- **Escala:** radios nativos dibujados como casillas con su número. Los extremos van escritos siempre; el color nunca califica la nota.
+- **Lo que falta** se marca en rojo bajo cada pregunta y el foco va a la primera.
+
 ### Sin franjas
 La cabecera termina en el negro, sin franja de microtexto ni filete de degradado al pie: el usuario los retiró el 23/11/2026 (parecían publicidad). **No volver a poner franjas ni texto en movimiento.**
 

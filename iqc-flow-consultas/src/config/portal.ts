@@ -10,7 +10,8 @@ export type Portal = 'PE' | 'LATAM';
 export const PORTAL: Portal = import.meta.env.VITE_PORTAL === 'LATAM' ? 'LATAM' : 'PE';
 
 /** Base de los endpoints públicos de la API. Vacía = mismo dominio (demo y desarrollo con el proxy de Vite) */
-export const API = `${(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')}/api/v1/publico/consultas/${PORTAL}`;
+export const BASE_PUBLICA = `${(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')}/api/v1/publico`;
+export const API = `${BASE_PUBLICA}/consultas/${PORTAL}`;
 
 /** Raíz donde se publica el portal: «/» en producción; una subcarpeta cuando se publica dentro de otro sitio */
 export const RAIZ = import.meta.env.BASE_URL;

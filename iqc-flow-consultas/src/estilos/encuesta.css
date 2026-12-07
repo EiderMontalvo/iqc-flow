@@ -1,0 +1,52 @@
+/* Encuesta de satisfacción: una columna de lectura, preguntas separadas por un filete */
+
+.encuesta { max-width: 728px; }
+.encuesta form { display: grid; }
+.encuesta-intro { display: grid; gap: 8px; padding-bottom: 28px; }
+.encuesta-intro h2, .encuesta-final h2 { font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2rem); line-height: 1.18; letter-spacing: -.015em; }
+.encuesta-intro p { color: var(--texto-suave); overflow-wrap: anywhere; }
+
+.escala { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 24px 0; border: 0; border-top: 1px solid var(--borde); }
+.escala legend { float: left; display: flex; gap: 12px; padding: 0; margin-bottom: 8px; font-size: 1.0625rem; font-weight: 600; }
+.escala legend small { display: block; color: var(--texto-2); font-size: .9375rem; font-weight: 400; }
+.escala-numero { flex: none; min-width: 1.2ch; color: var(--texto-2); font-variant-numeric: tabular-nums; }
+.escala-opciones { clear: both; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.escala.larga .escala-opciones { grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 6px; }
+.escala-opciones label { position: relative; display: block; cursor: pointer; }
+.escala-opciones input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.escala-opciones span {
+  display: grid; place-items: center; height: 48px; border: 1px solid var(--borde-fuerte); border-radius: var(--radio-sm); background: var(--superficie);
+  font-weight: 600; font-variant-numeric: tabular-nums; transition: background-color .15s var(--salida), border-color .15s var(--salida);
+}
+.escala-opciones label:hover span { border-color: var(--accion); background: var(--accion-suave); }
+.escala-opciones input:checked + span { border-color: var(--accion); background: var(--accion); color: var(--accion-texto); }
+.escala-opciones input:focus-visible + span { outline: 2px solid var(--accion); outline-offset: 2px; }
+.escala[data-error] .escala-opciones span { border-color: var(--mal); }
+.escala-pie { display: flex; justify-content: space-between; gap: 16px; color: var(--texto-2); font-size: .875rem; }
+.escala-no-aplica { display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; color: var(--texto-suave); font-size: .9375rem; cursor: pointer; }
+.escala-no-aplica input { width: 18px; height: 18px; margin: 0; accent-color: var(--accion); }
+.escala-error { color: var(--mal); font-size: .9375rem; font-weight: 600; }
+
+.encuesta-campo { display: grid; gap: 8px; align-content: start; font-weight: 600; }
+.encuesta form > .encuesta-campo { padding: 24px 0; border-top: 1px solid var(--borde); }
+.encuesta-campo small { color: var(--texto-2); font-size: .9375rem; font-weight: 400; }
+.encuesta-campo input, .encuesta-campo textarea {
+  width: 100%; min-height: 48px; padding: 11px 14px; border: 1px solid var(--borde-fuerte); border-radius: var(--radio-sm); background: var(--superficie); color: var(--texto); font: 400 1rem/1.5 var(--fuente);
+}
+.encuesta-campo textarea { resize: vertical; }
+.encuesta-campo input:focus, .encuesta-campo textarea:focus { outline: 2px solid var(--accion); outline-offset: 0; border-color: var(--accion); }
+.encuesta-campo input[aria-invalid="true"] { border-color: var(--mal); }
+.encuesta-persona { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.encuesta-nota { margin: 24px 0; color: var(--texto-2); font-size: .9375rem; }
+.encuesta-enviar { justify-self: start; margin-top: 16px; background: var(--accion); color: var(--accion-texto); }
+.encuesta-enviar:hover:not(:disabled) { background: var(--accion-hover); }
+.encuesta-final { display: grid; gap: 12px; padding: 24px 0; }
+.encuesta-final svg { color: var(--ok); }
+.encuesta-final h2:focus { outline: none; }
+.encuesta-final p { max-width: 56ch; color: var(--texto-suave); overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .escala.larga .escala-opciones { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .encuesta-persona { grid-template-columns: 1fr; }
+  .encuesta-enviar { justify-self: stretch; }
+}
