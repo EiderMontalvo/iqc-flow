@@ -1,163 +1,183 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarRange, PenLine, RefreshCw, X } from 'lucide-react';
+import { PanelLeft, PenLine, SlidersHorizontal } from 'lucide-react';
 import {
-  api, ApiError, NO_DESEADOS, type ClientDetail, type MailAccount, type MailCounters, type MailQuery, type MailSyncAccount, type MailType, type Page, type TaskType,
+  api, ApiError, NO_DESEADOS, type ClientDetail, type MailAccount, type MailCounters, type MailQuery, type MailSent, type MailState, type MailSummary, type MailSyncAccount, type MailType, type TaskType,
 } from '../../lib/api';
-import { day, errorText, relativa } from '../../lib/format';
-import { Icono } from '../../lib/iconos';
+import { day, errorText } from '../../lib/format';
 import { Drawer } from '../../components/Drawer';
-import { Pagination } from '../../components/Pagination';
 import { SearchField } from '../../components/SearchField';
 import { Boton, BotonIcono } from '../../components/ui/Boton';
 import { Campo } from '../../components/ui/Campo';
-import { Segmentado } from '../../components/ui/Segmentado';
 import { NuevaCotizacion } from '../quotes/NuevaCotizacion';
 import { NewTask } from '../tasks/Tasks';
-import { borradores } from './borradores';
-import { Compositor, type DatosEnvio } from './Compositor';
+import { AvisoFlotante, type Aviso } from './AvisoFlotante';
+import { borradores, type Borrador } from './borradores';
+import { CARPETAS, consultaDe, encaja, type Carpeta } from './carpetas';
+import type { DatosEnvio } from './Compositor';
 import { ESTADOS, TIPOS, nombreCuenta, nombreEml, quienEscribe } from './etiquetas';
-import { useAsistenteCorreo, useCorreo, useListaCorreos } from './hooks';
-import { LecturaCorreo } from './LecturaCorreo';
-import { ListaCorreos } from './ListaCorreos';
+import { useAsistenteCorreo, useCorreo, useListaContinua } from './hooks';
+import { CabeceraCorreo, LecturaCorreo } from './LecturaCorreo';
+import { LecturaEnviado } from './LecturaEnviado';
+import { ListaCorreos, filaRecibido, type FilaLista, MarcaAdjuntos } from './ListaCorreos';
+import { PanelCarpetas } from './PanelCarpetas';
 import { PreguntarBandeja } from './PreguntarBandeja';
+import { ATAJOS, useAtajos } from './useAtajos';
+import { VentanaRedactar } from './VentanaRedactar';
 
-type Vista = 'PENDIENTES' | 'ATENDIDOS' | 'DESCARTADOS' | 'TODOS' | 'NO_DESEADO';
-const VISTAS: Array<{ valor: Exclude<Vista, 'NO_DESEADO'>; etiqueta: string }> = [
-  { valor: 'PENDIENTES', etiqueta: 'Pendientes' }, { valor: 'ATENDIDOS', etiqueta: 'Atendidos' }, { valor: 'DESCARTADOS', etiqueta: 'Descartados' }, { valor: 'TODOS', etiqueta: 'Todos' },
-];
-const VACIO: Record<Vista, string> = {
-  PENDIENTES: 'No hay correos pendientes. Pulsa «Revisar ahora» para buscar nuevos.', ATENDIDOS: 'Aún no hay correos atendidos.', DESCARTADOS: 'No hay correos descartados.',
-  TODOS: 'No hay correos con esos filtros.', NO_DESEADO: 'No hay correo no deseado pendiente.',
-};
-/** «del 1 al 15 dic.», «desde el 1 dic.», «hasta el 15 dic.» para el botón de fechas cuando hay un rango puesto */
-function rangoFechas(desde: string, hasta: string) {
-  const f = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
-  return desde && hasta ? `${f(desde)} – ${f(hasta)}` : desde ? `Desde el ${f(desde)}` : `Hasta el ${f(hasta)}`;
-}
-type Aviso = { tipo: 'ok' | 'error'; texto: string };
-/** Ancho del panel por debajo del cual la lista y la lectura pasan a una sola columna (el mismo valor que en correos.css) */
-const UNA_COLUMNA = 880;
+/** Ancho de la bandeja por debajo del cual la lista y la lectura pasan a una sola columna (el mismo valor que en correos.css) */
+const UNA_COLUMNA = 760;
+const HECHO: Record<MailState, string> = { ATENDIDO: 'Marcado como atendido.', DESCARTADO: 'Correo descartado.', NUEVO: 'Devuelto a pendientes.', EN_CURSO: 'Marcado en curso.' };
 
-export function Correos({ contadores, recargarContadores, puedeResponder, puedeCotizar, puedeSeguimiento, puedeCrearClientes, irAClientes }: {
-  contadores: MailCounters | null; recargarContadores: () => void; puedeResponder: boolean; puedeCotizar: boolean; puedeSeguimiento: boolean;
+/**
+ * La bandeja como una app de correo: carpetas, lista continua y lectura, cada columna con su desplazamiento. Se maneja entera con el
+ * teclado (useAtajos), los cambios se ven al instante y se pueden deshacer, y lo nuevo entra solo, sin mover lo que se está leyendo.
+ */
+export function Correos({ contadores, recargarContadores, puedeResponder, puedeCotizar, puedeSeguimiento, puedeCartas, puedeCrearClientes, irAClientes }: {
+  contadores: MailCounters | null; recargarContadores: () => void; puedeResponder: boolean; puedeCotizar: boolean; puedeSeguimiento: boolean; puedeCartas: boolean;
   puedeCrearClientes: boolean; irAClientes: () => void;
 }) {
-  // Filtros: viven en memoria mientras la pantalla está abierta
-  const [cuenta, setCuenta] = useState(''), [vista, setVista] = useState<Vista>('PENDIENTES'), [tipo, setTipo] = useState<MailType | ''>('');
-  const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [desde, setDesde] = useState(''), [hasta, setHasta] = useState(''), [pagina, setPagina] = useState(0);
-  useEffect(() => { const t = window.setTimeout(() => { setBuscado(texto.trim()); setPagina(0); }, 300); return () => window.clearTimeout(t); }, [texto]);
+  const [carpeta, setCarpeta] = useState<Carpeta>('PENDIENTES'), [cuenta, setCuenta] = useState(''), [tipo, setTipo] = useState<MailType | ''>('');
+  const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [desde, setDesde] = useState(''), [hasta, setHasta] = useState(''), [verFiltros, setVerFiltros] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 250); return () => window.clearTimeout(t); }, [texto]);
+  const enEnviados = carpeta === 'ENVIADOS';
   const consulta: MailQuery = useMemo(() => ({
-    pagina, tamano: 25, ...(cuenta && { cuenta }), ...(buscado && { texto: buscado }), ...(desde && { desde }), ...(hasta && { hasta }),
-    ...(vista === 'PENDIENTES' && { sinAtender: true }), ...(vista === 'ATENDIDOS' && { estado: 'ATENDIDO' as const }), ...(vista === 'DESCARTADOS' && { estado: 'DESCARTADO' as const }),
-    ...(vista === 'NO_DESEADO' ? { soloNoDeseados: true, sinAtender: true, ...(tipo && NO_DESEADOS.includes(tipo) && { tipo }) } : tipo ? { tipo } : {}),
-  }), [pagina, cuenta, buscado, desde, hasta, vista, tipo]);
-  const claveConsulta = JSON.stringify(consulta);
-  const lista = useListaCorreos(consulta);
+    ...consultaDe(carpeta), ...(cuenta && { cuenta }), ...(buscado && { texto: buscado }), ...(desde && { desde }), ...(hasta && { hasta }), ...(tipo && { tipo }),
+  }), [carpeta, cuenta, buscado, desde, hasta, tipo]);
+  // Cada lista solo pide cuando es la que se ve: la otra queda en una consulta vacía que no sale al servidor
+  const nada = { contenido: [], pagina: 0, tamano: 25, totalElementos: 0, totalPaginas: 0 };
+  const recibidos = useListaContinua<MailSummary>(enEnviados ? '-' : JSON.stringify(consulta), (pagina, tamano) => enEnviados ? Promise.resolve(nada) : api.mailInbox({ ...consulta, pagina, tamano }), m => m.fecha);
+  const enviados = useListaContinua<MailSent>(enEnviados ? JSON.stringify([cuenta, buscado]) : '-', (pagina, tamano) => enEnviados ? api.mailSentList({ cuenta, texto: buscado, pagina, tamano }) : Promise.resolve(nada), e => e.enviadoEn);
+  const lista = enEnviados ? enviados : recibidos;
 
-  const [abiertoId, setAbiertoId] = useState<string | null>(null), [abiertoMovil, setAbiertoMovil] = useState(false);
-  const correo = useCorreo(abiertoId), panelLectura = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
-  const [sync, setSync] = useState<MailSyncAccount[]>([]), [cuentasEnvio, setCuentasEnvio] = useState<MailAccount[]>([]);
-  const [sincronizando, setSincronizando] = useState(false), [ocupado, setOcupado] = useState(false);
-  const [aviso, setAviso] = useState<Aviso | null>(null), [anuncio, setAnuncio] = useState('');
-  const [confirmando, setConfirmando] = useState(false), cancelarDescarte = useRef<HTMLButtonElement>(null);
-  const [redactando, setRedactando] = useState(false), [preguntando, setPreguntando] = useState(false);
-  const [verFechas, setVerFechas] = useState(false);
+  const [abiertoId, setAbiertoId] = useState<string | null>(null), [leyendo, setLeyendo] = useState(false), [verCarpetas, setVerCarpetas] = useState(false);
+  const correo = useCorreo(enEnviados ? null : abiertoId), enviadoAbierto = enEnviados ? enviados.filas?.find(e => e.id === abiertoId) : undefined;
+  // La fila del correo abierto se recuerda: al salir de la lista (se atendió, cambió el filtro) la lectura no pierde su cabecera
+  const filaAbierta = !enEnviados ? recibidos.filas?.find(m => m.id === abiertoId) : undefined;
+  const raiz = useRef<HTMLDivElement>(null), hoja = useRef<HTMLDivElement>(null);
+  const [sync, setSync] = useState<MailSyncAccount[]>([]), [cuentasEnvio, setCuentasEnvio] = useState<MailAccount[] | null>(null);
+  const [sincronizando, setSincronizando] = useState(false), [ocupado, setOcupado] = useState(false), [aviso, setAviso] = useState<Aviso | null>(null), [anuncio, setAnuncio] = useState('');
+  const [confirmando, setConfirmando] = useState(false), [redactando, setRedactando] = useState(false), [preguntando, setPreguntando] = useState(false), [verAtajos, setVerAtajos] = useState(false);
+  const [pedido, setPedido] = useState<{ id: string; n: number } | null>(null);
   const [cotizar, setCotizar] = useState<{ archivo?: File; texto?: string } | null>(null);
-  const [tarea, setTarea] = useState<{ tipos: TaskType[]; inicial: { titulo: string; descripcion: string; cliente: ClientDetail | null } } | null>(null);
-  const [errorTarea, setErrorTarea] = useState('');
+  const [tarea, setTarea] = useState<{ tipos: TaskType[]; inicial: { titulo: string; descripcion: string; cliente: ClientDetail | null } } | null>(null), [errorTarea, setErrorTarea] = useState('');
   const ia = useAsistenteCorreo(puedeResponder);
-
-  // Un correo nuevo se lee desde su principio, no desde donde quedó el anterior
-  useEffect(() => { panelLectura.current?.scrollTo({ top: 0 }); }, [abiertoId]);
-  // El total se anuncia solo cuando cambia el filtro o la página (no en cada actualización de datos), y si el correo abierto ya no está en la vista se cierra
-  const esperando = useRef<{ datos: Page<unknown> | null } | null>(null);
-  useEffect(() => { esperando.current = { datos: lista.datos }; }, [claveConsulta]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const e = esperando.current;
-    if (!e || !lista.datos || lista.datos === e.datos) return;
-    esperando.current = null;
-    let frase = `${lista.datos.totalElementos} correos. Página ${lista.datos.pagina + 1} de ${Math.max(1, lista.datos.totalPaginas)}.`;
-    if (abiertoId && !lista.datos.contenido.some(m => m.id === abiertoId)) { setAbiertoId(null); setAbiertoMovil(false); frase += ' El correo que tenías abierto no está en esta vista: se cerró.'; }
-    setAnuncio(frase);
-  }, [lista.datos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Borradores: viven fuera de la pantalla (ver borradores.ts); aquí solo se repinta cuando uno aparece o desaparece
   const [, pintar] = useState(0);
-  const cambiarBorrador = (id: string, b: Parameters<typeof borradores.guardar>[1] | null) => {
+  const cambiarBorrador = (id: string, b: Borrador | null) => {
     const habia = borradores.hay(id);
     if (b) borradores.guardar(id, b); else borradores.borrar(id);
     if (habia !== !!b) pintar(n => n + 1);
   };
 
   const cargarSync = () => api.mailSyncStatus().then(setSync).catch(() => {});
-  useEffect(() => { void cargarSync(); if (puedeResponder) api.mailAccounts().then(setCuentasEnvio).catch(() => {}); }, [puedeResponder]);
-  // Un aviso de éxito se retira solo; uno de error se queda hasta que se cierre
-  useEffect(() => { if (aviso?.tipo !== 'ok') return; const t = window.setTimeout(() => setAviso(null), 8000); return () => window.clearTimeout(t); }, [aviso]);
-  // La confirmación de descartar publicidad no sobrevive a salir de esa vista; al abrirla, el foco va a «Cancelar»
-  useEffect(() => { if (vista !== 'NO_DESEADO') setConfirmando(false); }, [vista]);
-  useEffect(() => { if (confirmando) cancelarDescarte.current?.focus(); }, [confirmando]);
+  useEffect(() => { if (puedeResponder) api.mailSendAccounts().then(setCuentasEnvio).catch(() => setCuentasEnvio([])); }, [puedeResponder]);
+  // Los contadores se renuevan cada minuto y tras cada acción: con ellos entra lo nuevo a la lista, sin botón de actualizar
+  const recargarLista = lista.recargar;
+  useEffect(() => { if (contadores) void recargarLista(); void cargarSync(); }, [contadores, recargarLista]);
+  useEffect(() => { hoja.current?.scrollTo({ top: 0 }); }, [abiertoId]);
+  useEffect(() => { setConfirmando(false); }, [carpeta]);
 
-  const cuentasSync = sync.filter(c => c.sincronizable);
-  const ultima = cuentasSync.map(c => c.ultimaPasada).filter((x): x is string => !!x).sort().pop();
-  const fallos = cuentasSync.filter(c => c.error);
-  const filtrado = !!(cuenta || buscado || desde || hasta || tipo);
-  const iaApagada = puedeResponder && !!ia && !ia.disponible;
+  const cuentasSync = sync.filter(c => c.sincronizable), ultima = cuentasSync.map(c => c.ultimaPasada).filter((x): x is string => !!x).sort().pop();
+  const conFiltros = !!(tipo || desde || hasta), filtrado = conFiltros || !!buscado;
+  const unaColumna = () => (raiz.current?.clientWidth ?? Infinity) <= UNA_COLUMNA;
+  const enfocarFila = (id: string) => window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-correo="${id}"]`)?.focus());
 
-  const abrir = (id: string) => { setAbiertoId(id); setAbiertoMovil(true); };
-  const volver = () => { setAbiertoMovil(false); window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.focus()); };
-  // Al abrir un correo se avisa cuál es (no se lee entero); con la lista oculta (una columna) el foco pasa al título del correo
-  const idAbierto = correo.detalle?.id;
-  useEffect(() => {
-    if (!correo.detalle) return;
-    setAnuncio(`Abierto: ${correo.detalle.asunto || 'sin asunto'}.`);
-    if ((panel.current?.clientWidth ?? Infinity) <= UNA_COLUMNA) document.getElementById('correo-asunto')?.focus({ preventScroll: true });
-  }, [idAbierto]); // eslint-disable-line react-hooks/exhaustive-deps
-  const avisar = (a: Aviso) => setAviso(a);
-  const refrescar = () => { lista.recargar(); recargarContadores(); void cargarSync(); };
+  const abrir = (id: string) => {
+    setAbiertoId(id); setLeyendo(true); setVerCarpetas(false);
+    if (enEnviados) return;
+    const filas = recibidos.filas ?? [], i = filas.findIndex(m => m.id === id);
+    if (i >= 0) { if (filas[i + 1]) correo.adelantar(filas[i + 1].id); setAnuncio(`Abierto: ${filas[i].asunto || 'sin asunto'}.`); }
+  };
+  const cerrar = () => { const id = abiertoId; setLeyendo(false); if (!unaColumna()) setAbiertoId(null); if (id) enfocarFila(id); };
+  const irACarpeta = (c: Carpeta) => { setCarpeta(c); setTipo(''); setAbiertoId(null); setLeyendo(false); setVerCarpetas(false); if (c === 'ENVIADOS') { setDesde(''); setHasta(''); setVerFiltros(false); } };
+  const irACuenta = (c: string) => { setCuenta(c); setAbiertoId(null); setLeyendo(false); setVerCarpetas(false); };
+  /** Abre un correo recibido desde fuera de su lista (lo cita la IA, o la respuesta que se ve en Enviados) */
+  const abrirRecibido = (id: string) => { if (enEnviados) setCarpeta('TODOS'); setAbiertoId(id); setLeyendo(true); };
 
-  async function revisar() {
-    setSincronizando(true); setAviso(null);
-    try {
-      const r = await api.mailSyncNow();
-      const nuevos = r.cuentas.reduce((t, c) => t + c.nuevos, 0), conError = r.cuentas.filter(c => c.error);
-      if (conError.length) avisar({ tipo: 'error', texto: `No se pudo revisar ${conError.map(c => nombreCuenta(c.cuenta)).join(' ni ')}. ${nuevos ? `Del resto llegaron ${nuevos}.` : ''}` });
-      else avisar({ tipo: 'ok', texto: r.enCurso && !r.cuentas.length ? 'Ya hay una revisión en curso; en un momento se ve el resultado.' : nuevos ? `Llegaron ${nuevos} correo${nuevos === 1 ? '' : 's'} nuevo${nuevos === 1 ? '' : 's'}.` : 'No hay correos nuevos.' });
-      refrescar();
-    } catch (e) { avisar({ tipo: 'error', texto: errorText(e) }); } finally { setSincronizando(false); }
+  /** Baja o sube por la lista. Con dos columnas abre el correo al pasar, como en un programa de escritorio; con una, solo mueve el foco */
+  function mover(pasos: number) {
+    const ids = (lista.filas ?? []).map(x => x.id); if (!ids.length) return;
+    const foco = (document.activeElement as HTMLElement | null)?.dataset.correo, i = ids.indexOf(foco ?? abiertoId ?? '');
+    const j = i < 0 ? 0 : Math.min(Math.max(i + pasos, 0), ids.length - 1), id = ids[j];
+    if (unaColumna()) { if (!leyendo) enfocarFila(id); else abrir(id); return; }
+    abrir(id);
+    if (foco || document.activeElement === document.body) enfocarFila(id);
   }
 
-  /** Cambia tipo, estado o cliente del correo abierto, con la versión que se vio; mientras guarda los controles quedan apagados, así lo mostrado nunca se adelanta a lo guardado */
+  async function revisar() {
+    if (sincronizando) return;
+    setSincronizando(true);
+    try {
+      const r = await api.mailSyncNow(), nuevos = r.cuentas.reduce((t, c) => t + c.nuevos, 0), conError = r.cuentas.filter(c => c.error);
+      setAviso(conError.length ? { tipo: 'error', texto: `No se pudo revisar ${conError.map(c => nombreCuenta(c.cuenta)).join(' ni ')}.${nuevos ? ` Del resto llegaron ${nuevos}.` : ''}` }
+        : { tipo: 'ok', texto: nuevos ? `${nuevos === 1 ? 'Llegó 1 correo nuevo' : `Llegaron ${nuevos} correos nuevos`}.` : 'No hay correos nuevos.' });
+      recargarContadores();
+    } catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); } finally { setSincronizando(false); void cargarSync(); }
+  }
+
+  /**
+   * Cambia el estado desde la lista, la barra o el teclado. La fila se va al instante y se abre la siguiente; si el servidor lo rechaza,
+   * vuelve. «Deshacer» repone el estado que tenía, con la versión nueva.
+   */
+  async function cambiarEstado(m: Pick<MailSummary, 'id' | 'estado' | 'tipo' | 'version'>, estado: MailState) {
+    if (!puedeResponder || ocupado || m.estado === estado) return;
+    setOcupado(true);
+    const filas = recibidos.filas ?? [], i = filas.findIndex(x => x.id === m.id), seVa = i >= 0 && !encaja(carpeta, estado, m.tipo);
+    const vecino = seVa ? filas[i + 1] ?? filas[i - 1] : undefined, eraAbierto = abiertoId === m.id;
+    const conFoco = (document.activeElement as HTMLElement | null)?.dataset.correo === m.id;
+    if (seVa) {
+      recibidos.quitar(m.id);
+      if (eraAbierto) { if (unaColumna() || !vecino) { setAbiertoId(null); setLeyendo(false); } else abrir(vecino.id); }
+      if (conFoco && vecino) enfocarFila(vecino.id);
+    } else recibidos.reemplazar(m.id, { estado });
+    try {
+      const d = await api.updateMailMessage(m.id, { estado, version: m.version });
+      correo.recordar(d); recibidos.reemplazar(m.id, { estado: d.estado, version: d.version });
+      setAviso({ tipo: 'ok', texto: HECHO[estado], deshacer: () => void deshacer(m.id, m.estado, d.version) });
+      recargarContadores();
+    } catch (e) {
+      void recibidos.recargar(); if (eraAbierto) { setAbiertoId(m.id); correo.recargar(); }
+      setAviso({ tipo: 'error', texto: e instanceof ApiError && e.status === 409 ? 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado.' : errorText(e) });
+    } finally { setOcupado(false); }
+  }
+  async function deshacer(id: string, estado: MailState, version: number) {
+    setAviso(null);
+    try { correo.recordar(await api.updateMailMessage(id, { estado, version })); await recibidos.recargar(); recargarContadores(); setAnuncio('Cambio deshecho.'); }
+    catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); }
+  }
+
+  /** Cambia tipo, estado o cliente desde la ficha del correo abierto, con la versión que se vio */
   async function actualizar(parche: object) {
     const d = correo.detalle; if (!d || ocupado) return;
-    setOcupado(true); setAviso(null);
+    setOcupado(true);
     try {
-      const nuevo = await api.updateMailMessage(d.id, { ...parche, version: d.version });
-      correo.setDetalle(nuevo);
-      lista.reemplazar(d.id, { tipo: nuevo.tipo, estado: nuevo.estado, origenTipo: nuevo.origenTipo, clienteId: nuevo.cliente?.id ?? null, version: nuevo.version });
-      recargarContadores(); setAnuncio(`Correo actualizado: ${TIPOS[nuevo.tipo].etiqueta}, ${ESTADOS[nuevo.estado].toLowerCase()}.`);
+      const n = await api.updateMailMessage(d.id, { ...parche, version: d.version });
+      correo.recordar(n);
+      recibidos.reemplazar(d.id, { tipo: n.tipo, estado: n.estado, origenTipo: n.origenTipo, clienteId: n.cliente?.id ?? null, version: n.version });
+      recargarContadores(); setAnuncio(`Correo actualizado: ${TIPOS[n.tipo].etiqueta}, ${ESTADOS[n.estado].toLowerCase()}.`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) { correo.recargar(); lista.recargar(); avisar({ tipo: 'error', texto: 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado: repite el cambio si sigue haciendo falta.' }); }
-      else avisar({ tipo: 'error', texto: errorText(e) });
+      if (e instanceof ApiError && e.status === 409) { correo.recargar(); void recibidos.recargar(); setAviso({ tipo: 'error', texto: 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado: repite el cambio si sigue haciendo falta.' }); }
+      else setAviso({ tipo: 'error', texto: errorText(e) });
     } finally { setOcupado(false); }
   }
   /** Tomar un correo para trabajarlo (cotización o seguimiento creados desde él) lo pasa de «Nuevo» a «En curso» */
   const tomarCorreo = () => { if (correo.detalle?.estado === 'NUEVO') void actualizar({ estado: 'EN_CURSO' }); };
 
-  async function descartarPublicidad() {
+  async function descartarNoDeseado() {
     setConfirmando(false); setOcupado(true);
-    try { const r = await api.discardMailAds(); avisar({ tipo: 'ok', texto: `Se descartaron ${r.descartados} correo${r.descartados === 1 ? '' : 's'} no deseado${r.descartados === 1 ? '' : 's'}. Se pueden recuperar en Descartados.` }); refrescar(); }
-    catch (e) { avisar({ tipo: 'error', texto: errorText(e) }); } finally { setOcupado(false); }
+    try { const r = await api.discardMailAds(); setAviso({ tipo: 'ok', texto: r.descartados === 1 ? 'Se descartó 1 correo.' : `Se descartaron ${r.descartados} correos.` }); setAbiertoId(null); setLeyendo(false); recargarContadores(); }
+    catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); } finally { setOcupado(false); }
   }
-
   async function enviarNuevo(d: DatosEnvio) {
-    await api.composeMail({ cuenta: d.cuenta, para: d.para, asunto: d.asunto, cuerpo: d.cuerpo });
-    cambiarBorrador('nuevo', null); setRedactando(false); avisar({ tipo: 'ok', texto: `Correo enviado a ${d.para}.` });
+    await api.composeMail({ cuenta: d.cuenta, para: d.para, asunto: d.asunto, cuerpo: d.cuerpo }, d.adjuntos);
+    cambiarBorrador('nuevo', null); setRedactando(false); setAviso({ tipo: 'ok', texto: `Correo enviado a ${d.para}.` });
+    if (enEnviados) void enviados.recargar();
   }
-
   async function abrirCotizacion() {
     const d = correo.detalle; if (!d) return;
     try { setCotizar(d.tieneEml ? { archivo: await api.mailEmlFile(d.id, nombreEml(d.asunto)) } : { texto: d.texto }); }
-    catch (e) { avisar({ tipo: 'error', texto: errorText(e) }); }
+    catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); }
   }
   async function abrirSeguimiento() {
     const d = correo.detalle; if (!d) return;
@@ -165,93 +185,90 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
       const [tipos, cliente] = await Promise.all([api.taskTypes(), d.cliente ? api.client(d.cliente.id) : Promise.resolve(null)]);
       setErrorTarea('');
       setTarea({ tipos, inicial: { titulo: `Responder a ${quienEscribe(d)}: ${d.asunto}`.slice(0, 200), descripcion: `Correo recibido el ${day(d.fecha)} en el buzón ${nombreCuenta(d.cuenta)}.`, cliente } });
-    } catch (e) { avisar({ tipo: 'error', texto: errorText(e) }); }
+    } catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); }
   }
   async function guardarTarea(datos: object) {
     setOcupado(true); setErrorTarea('');
-    try { await api.createTask(datos); setTarea(null); avisar({ tipo: 'ok', texto: 'Seguimiento creado. Lo ves en Seguimientos.' }); setOcupado(false); tomarCorreo(); }
+    try { await api.createTask(datos); setTarea(null); setAviso({ tipo: 'ok', texto: 'Seguimiento creado. Lo ves en Seguimientos.' }); setOcupado(false); tomarCorreo(); }
     catch (e) { setErrorTarea(errorText(e)); setOcupado(false); }
   }
 
-  const abierto = abiertoMovil && !!abiertoId;
-  const publicidad = contadores ? ` (${contadores.publicidad})` : '';
-  const motivoIa = iaApagada ? 'correos-ia-motivo' : undefined;
-  return <div className={`screen-body correos ${abierto ? 'leyendo' : ''}`}>
-    <div className="page-heading"><div><h1>Correos</h1>
-      <p><strong className="tabular">{contadores?.nuevos ?? '—'}</strong> sin tratar · <strong className="tabular">{contadores?.enCurso ?? '—'}</strong> en curso · {ultima
-        ? <>buzones revisados <time dateTime={ultima} title={new Date(ultima).toLocaleString('es-PE')}>{relativa(ultima)}</time></> : 'buzones sin revisar aún'}
-        {puedeResponder && <BotonIcono etiqueta={sincronizando ? 'Revisando los buzones…' : 'Revisar los buzones ahora'} icono={RefreshCw} tamano={15}
-          className={`correos-revisar ${sincronizando ? 'girando' : ''}`} disabled={sincronizando} onClick={revisar} />}</p></div>
-      <div className="heading-actions">
-        {puedeResponder && <Boton variante="secundario" icono={Icono.ia} onClick={() => setPreguntando(true)} disabled={!ia?.disponible} aria-describedby={motivoIa}>Preguntar con IA</Boton>}
-        {puedeResponder && <Boton variante="primario" icono={PenLine} onClick={() => setRedactando(true)}>Redactar correo</Boton>}
-      </div></div>
-    {iaApagada && <p id="correos-ia-motivo" className="field-help correos-ia-motivo"><Icono.ia size={14} aria-hidden /><span>Asistente de IA apagado: {(ia?.motivo || 'no está activado en el servidor').replace(/\.$/, '')}.</span></p>}
+  const elegido = correo.detalle ?? filaAbierta;
+  const marcar = (e: MailState) => { if (elegido) void cambiarEstado(elegido, e); };
+  const redactar = () => { if (puedeResponder) { setRedactando(true); setVerCarpetas(false); } };
+  useAtajos({
+    ArrowDown: () => mover(1), j: () => mover(1), ArrowUp: () => mover(-1), k: () => mover(-1),
+    e: () => marcar('ATENDIDO'), Delete: () => marcar('DESCARTADO'), z: () => aviso?.deshacer?.(),
+    r: () => { if (puedeResponder && correo.detalle) setPedido(p => ({ id: correo.detalle!.id, n: (p?.n ?? 0) + 1 })); },
+    c: redactar, '/': () => raiz.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(), '?': () => setVerAtajos(true),
+    Escape: () => { if (verCarpetas) setVerCarpetas(false); else if (abiertoId) cerrar(); },
+  });
 
-    {fallos.length > 0 && <div className="notice" role="alert">{fallos.map(c => `${nombreCuenta(c.cuenta)}: ${c.error}`).join(' · ')} <Boton variante="texto" onClick={revisar} disabled={sincronizando}>Reintentar</Boton></div>}
-    {/* Las regiones en vivo existen siempre; el aviso es el único canal de lo que acaba de pasar (no se repite en el anuncio) */}
-    <div className="correos-avisos" aria-live="polite">{aviso && <p className={`correos-aviso ${aviso.tipo === 'ok' ? 'form-success' : 'form-error'}`} role={aviso.tipo === 'error' ? 'alert' : undefined}>
-      <span>{aviso.texto}</span><BotonIcono etiqueta="Cerrar el aviso" icono={X} tamano={16} onClick={() => setAviso(null)} /></p>}</div>
+  const filas: FilaLista[] | null = enEnviados
+    ? enviados.filas?.map(e => ({ id: e.id, quien: e.para, fecha: e.enviadoEn, asunto: e.asunto, extracto: e.texto.replace(/\s+/g, ' ').slice(0, 160), marcas: (e.adjuntos.length > 0 || (cuentasSync.length > 1 && !cuenta)) && <>{cuentasSync.length > 1 && !cuenta && <span>{nombreCuenta(e.cuenta)}</span>}<MarcaAdjuntos n={e.adjuntos.length} /></> })) ?? null
+    : recibidos.filas?.map(m => filaRecibido(m, { mostrarCuenta: cuentasSync.length > 1 && !cuenta, borrador: borradores.hay(m.id), alCambiarEstado: puedeResponder ? cambiarEstado : undefined })) ?? null;
+  const { nombre, icono: IconoCarpeta, vacio } = CARPETAS[carpeta];
+  const tiposDeCarpeta = (Object.keys(TIPOS) as MailType[]).filter(t => NO_DESEADOS.includes(t) === (carpeta === 'NO_DESEADO'));
+
+  // Las ventanas fijas van fuera del marco: un contenedor de consultas las encerraría en su propia capa, debajo de la cabecera
+  return <><div className="buzon-marco"><div ref={raiz} className={`buzon ${leyendo && abiertoId ? 'leyendo' : ''} ${verCarpetas ? 'con-carpetas' : ''}`}>
     <p className="sr-only" role="status" aria-live="polite">{anuncio}</p>
+    <div className="buzon-carpetas">
+      <PanelCarpetas carpeta={carpeta} cuenta={cuenta} cuentas={cuentasSync} contadores={contadores} ultima={ultima} sincronizando={sincronizando} puedeResponder={puedeResponder}
+        iaDisponible={!!ia?.disponible} motivoIa={ia && !ia.disponible ? ia.motivo ?? 'El asistente de IA está apagado' : null} alElegirCarpeta={irACarpeta} alElegirCuenta={irACuenta}
+        alRedactar={redactar} alPreguntar={() => { setPreguntando(true); setVerCarpetas(false); }} alRevisar={revisar} alVerAtajos={() => setVerAtajos(true)} />
+    </div>
+    <button type="button" className="buzon-velo" tabIndex={-1} aria-label="Cerrar las carpetas" onClick={() => setVerCarpetas(false)} />
 
-    <section ref={panel} className={`list-panel correos-panel ${abierto ? 'con-lectura' : ''}`}>
-      {/* Una sola fila: qué mostrar (las vistas) a la izquierda; buzón, tipo, fechas y búsqueda a la derecha */}
-      <div className="list-toolbar correos-filtros">
-        <Segmentado etiqueta="Qué mostrar" ocultarEtiqueta valor={vista} onChange={v => { setVista(v); setTipo(''); setPagina(0); }} opciones={[...VISTAS, { valor: 'NO_DESEADO', etiqueta: `No deseado${publicidad}` }]} />
-        <div className="correos-filtros-derecha">
-          {cuentasSync.length > 1 && <label className="correos-filtro"><span>Buzón</span>
-            <select value={cuenta} onChange={e => { setCuenta(e.target.value); setPagina(0); }}>
-              <option value="">Todos</option>{cuentasSync.map(c => <option key={c.cuenta} value={c.cuenta}>{nombreCuenta(c.cuenta)}</option>)}</select></label>}
-          <label className="correos-filtro"><span>Tipo</span>
-            <select value={tipo} onChange={e => { setTipo(e.target.value as MailType | ''); setPagina(0); }}>
-              <option value="">Todos</option>
-              {(Object.keys(TIPOS) as MailType[]).filter(t => NO_DESEADOS.includes(t) === (vista === 'NO_DESEADO')).map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select></label>
-          <Boton variante="secundario" pequeno icono={CalendarRange} className={`correos-fechas-boton ${desde || hasta ? 'activo' : ''}`} aria-expanded={verFechas}
-            aria-controls="correos-fechas" onClick={() => setVerFechas(v => !v)}>{desde || hasta ? rangoFechas(desde, hasta) : 'Fechas'}</Boton>
-          <SearchField value={texto} onChange={setTexto} placeholder="Buscar" label="Buscar correos por asunto, remitente o texto" />
+    <section className="buzon-lista" aria-labelledby="buzon-titulo">
+      <header className="buzon-lista-cabeza">
+        <div className="buzon-titulo">
+          <BotonIcono etiqueta="Carpetas y buzones" icono={PanelLeft} className="buzon-abrir-carpetas" aria-expanded={verCarpetas} onClick={() => setVerCarpetas(v => !v)} />
+          <h1 id="buzon-titulo">{nombre}{cuenta && <span> · {nombreCuenta(cuenta)}</span>}</h1>
+          {lista.total !== null && <span className="buzon-total">{lista.total.toLocaleString('es-PE')}</span>}
+          {puedeResponder && <BotonIcono etiqueta="Redactar" icono={PenLine} className="buzon-redactar-corto" onClick={redactar} />}
         </div>
-      </div>
-      {verFechas && <div id="correos-fechas" className="correos-fechas">
-        <Campo etiqueta="Desde">{a => <input {...a} type="date" value={desde} max={hasta || undefined} onChange={e => { setDesde(e.target.value); setPagina(0); }} />}</Campo>
-        <Campo etiqueta="Hasta">{a => <input {...a} type="date" value={hasta} min={desde || undefined} onChange={e => { setHasta(e.target.value); setPagina(0); }} />}</Campo>
-        {(desde || hasta) && <Boton variante="texto" pequeno onClick={() => { setDesde(''); setHasta(''); setPagina(0); }}>Quitar fechas</Boton>}
-      </div>}
-      {vista === 'NO_DESEADO' && <div className="correos-publicidad">
-        <p>Publicidad, avisos de correo no entregado y sospechosos de phishing (no abras sus enlaces ni respondas con datos). No cuentan en «sin tratar» y no se descartan solos: si ves un correo real aquí, cámbiale el tipo.</p>
-        {puedeResponder && (confirmando
-          ? <div className="correos-confirmar" role="alert" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setConfirmando(false); } }}>
-            <span>¿Descartar el correo no deseado sin tratar de todos los buzones{contadores ? ` (hasta ${contadores.publicidad})` : ''}? Se pueden recuperar en Descartados.</span>
-            <Boton variante="peligro" pequeno onClick={descartarPublicidad}>Sí, descartarla</Boton>
-            <Boton variante="secundario" pequeno ref={cancelarDescarte} onClick={() => setConfirmando(false)}>Cancelar</Boton></div>
-          : <Boton variante="secundario" pequeno disabled={!contadores?.publicidad || ocupado} onClick={() => setConfirmando(true)}>Descartar todo lo no deseado nuevo</Boton>)}
-      </div>}
-
-      <div className={`correos-cuerpo ${abierto ? 'con-lectura' : ''}`}>
-        <div className="correos-lista">
-          <ListaCorreos datos={lista.datos} cargando={lista.cargando} error={lista.error} seleccionId={abiertoId} hayBorrador={id => borradores.hay(id)} alAbrir={abrir}
-            alReintentar={lista.recargar} mostrarCuenta={cuentasSync.length > 1 && !cuenta} textoVacio={filtrado ? 'Ningún correo coincide con los filtros.' : VACIO[vista]} />
-          <Pagination page={pagina} totalPages={lista.datos?.totalPaginas || 1} total={lista.datos?.totalElementos ?? null} noun={lista.datos?.totalElementos === 1 ? 'correo' : 'correos'} onPage={setPagina} />
+        <div className="buzon-busqueda">
+          <SearchField value={texto} onChange={setTexto} placeholder={enEnviados ? 'Buscar en enviados' : 'Buscar correos'} label="Buscar por asunto, persona o texto" />
+          {!enEnviados && <BotonIcono etiqueta={conFiltros ? 'Filtros (hay filtros puestos)' : 'Filtros'} icono={SlidersHorizontal} className={conFiltros ? 'activo' : ''} aria-expanded={verFiltros} onClick={() => setVerFiltros(v => !v)} />}
         </div>
-        <div className="correos-lectura" ref={panelLectura}>
-          {!abiertoId ? <p className="empty-state">Elige un correo de la lista para leerlo.</p>
-            : correo.error ? <div className="notice" role="alert">{correo.error} <Boton variante="texto" onClick={correo.recargar}>Reintentar</Boton></div>
-            : !correo.detalle ? <div className="skeleton-rows" aria-busy="true"><span /><span /><span /></div>
-            : <LecturaCorreo key={correo.detalle.id} detalle={correo.detalle} guardando={ocupado} puedeResponder={puedeResponder} puedeCotizar={puedeCotizar} puedeSeguimiento={puedeSeguimiento}
-              ia={ia} cuentasEnvio={cuentasEnvio} borrador={borradores.leer(correo.detalle.id)} alCambiarBorrador={b => cambiarBorrador(correo.detalle!.id, b)}
-              alActualizar={actualizar} alEnviado={(e, atendido) => { avisar({ tipo: 'ok', texto: `Respuesta enviada a ${e.para}.${atendido ? ' El correo quedó como atendido.' : ''}` }); correo.recargar(); refrescar(); }}
-              alAbrirOtro={abrir} alVolver={volver} alCotizar={abrirCotizacion} alSeguimiento={abrirSeguimiento} alIrAClientes={irAClientes} />}
-        </div>
-      </div>
+        {verFiltros && !enEnviados && <div className="buzon-filtros">
+          <Campo etiqueta="Tipo">{a => <select {...a} value={tipo} onChange={e => setTipo(e.target.value as MailType | '')}><option value="">Todos</option>{tiposDeCarpeta.map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select>}</Campo>
+          <Campo etiqueta="Desde">{a => <input {...a} type="date" value={desde} max={hasta || undefined} onChange={e => setDesde(e.target.value)} />}</Campo>
+          <Campo etiqueta="Hasta">{a => <input {...a} type="date" value={hasta} min={desde || undefined} onChange={e => setHasta(e.target.value)} />}</Campo>
+          {conFiltros && <Boton variante="texto" pequeno onClick={() => { setTipo(''); setDesde(''); setHasta(''); }}>Quitar filtros</Boton>}
+        </div>}
+        {carpeta === 'NO_DESEADO' && <div className="buzon-nota">
+          {confirmando ? <div className="correos-confirmar" role="alert"><span>¿Descartar todo lo no deseado sin tratar, de todos los buzones?</span>
+            <Boton variante="peligro" pequeno onClick={descartarNoDeseado}>Descartar todo</Boton><Boton variante="secundario" pequeno autoFocus onClick={() => setConfirmando(false)}>Cancelar</Boton></div>
+            : <><p>No abras sus enlaces ni respondas con datos. Si un correo es real, cámbiale el tipo.</p>
+              {puedeResponder && <Boton variante="texto" pequeno disabled={!contadores?.publicidad || ocupado} onClick={() => setConfirmando(true)}>Descartar todo</Boton>}</>}
+        </div>}
+      </header>
+      <ListaCorreos key={carpeta + cuenta} etiqueta={nombre} filas={filas} error={lista.error} seleccionId={abiertoId} cargandoMas={lista.cargandoMas} hayMas={!!lista.filas && lista.total !== null && lista.filas.length < lista.total}
+        vacio={<><IconoCarpeta size={28} aria-hidden /><p>{filtrado ? 'Ningún correo coincide con la búsqueda.' : vacio}</p></>} alAbrir={abrir} alMover={mover} alReintentar={lista.recargar} alLlegarAlFinal={lista.cargarMas} />
     </section>
 
-    {redactando && <Drawer onClose={() => setRedactando(false)} title="Redactar correo" subtitle="Un correo nuevo, desde la cuenta que elijas." wide>
-      <Compositor modo="nuevo" cuentas={cuentasEnvio} cuentaPorDefecto="" borrador={borradores.leer('nuevo') ?? { asunto: '', cuerpo: '', para: '' }}
-        alCambiar={b => borradores.guardar('nuevo', b)} alEnviar={enviarNuevo} alCancelar={() => { cambiarBorrador('nuevo', null); setRedactando(false); }} />
-    </Drawer>}
-    {preguntando && <PreguntarBandeja ia={ia} cuentas={cuentasEnvio} alCerrar={() => setPreguntando(false)}
-      alAbrirCorreo={id => { setPreguntando(false); abrir(id); }} />}
+    <div className="buzon-lectura" ref={hoja}>
+      {!abiertoId ? <div className="buzon-vacio"><IconoCarpeta size={28} aria-hidden /><p>Elige un correo para leerlo.</p></div>
+        : enviadoAbierto ? <LecturaEnviado key={enviadoAbierto.id} enviado={enviadoAbierto} alVolver={cerrar} alAbrirRecibido={abrirRecibido} />
+        : correo.detalle ? <LecturaCorreo key={correo.detalle.id} detalle={correo.detalle} contenido={correo.contenido} guardando={ocupado} puedeResponder={puedeResponder} puedeCotizar={puedeCotizar} puedeSeguimiento={puedeSeguimiento} puedeCartas={puedeCartas}
+          ia={ia} cuentasEnvio={cuentasEnvio} borrador={borradores.leer(correo.detalle.id)} pedidoRespuesta={pedido?.id === correo.detalle.id ? pedido.n : 0} alCambiarBorrador={b => cambiarBorrador(correo.detalle!.id, b)}
+          alActualizar={actualizar} alCambiarEstado={marcar} alEnviado={(e, atendido) => { setAviso({ tipo: 'ok', texto: `Respuesta enviada a ${e.para}.${atendido ? ' El correo quedó como atendido.' : ''}` }); correo.recargar(); recargarContadores(); }}
+          alAbrirOtro={abrirRecibido} alVolver={cerrar} alCotizar={abrirCotizacion} alSeguimiento={abrirSeguimiento} alIrAClientes={irAClientes} />
+        : correo.error ? <div className="buzon-vacio" role="alert"><p>{correo.error}</p><Boton variante="secundario" pequeno onClick={correo.recargar}>Reintentar</Boton></div>
+        : <article className="correo-lectura" aria-busy="true"><div className="correo-acciones" /><div className="correo-hoja">{filaAbierta && <CabeceraCorreo correo={filaAbierta} />}<div className="correo-esqueleto"><span /><span /><span /><span /></div></div></article>}
+    </div>
+
+    </div></div>
+
+    <AvisoFlotante aviso={aviso} alCerrar={() => setAviso(null)} />
+    {redactando && <VentanaRedactar cuentas={cuentasEnvio} cuentaPorDefecto={cuenta} puedeCartas={puedeCartas} borrador={borradores.leer('nuevo') ?? { asunto: '', cuerpo: '', para: '' }} alCambiar={b => borradores.guardar('nuevo', b)} alEnviar={enviarNuevo}
+      alDescartar={() => { cambiarBorrador('nuevo', null); setRedactando(false); }} alCerrar={() => setRedactando(false)} />}
+    {verAtajos && <Drawer title="Atajos de teclado" onClose={() => setVerAtajos(false)}><dl className="detail-body buzon-lista-atajos">{ATAJOS.map(a => <div key={a.hace}><dt>{a.hace}</dt><dd>{a.teclas.map(t => <kbd key={t}>{t}</kbd>)}</dd></div>)}</dl></Drawer>}
+    {preguntando && <PreguntarBandeja ia={ia} cuentas={cuentasEnvio ?? []} alCerrar={() => setPreguntando(false)} alAbrirCorreo={id => { setPreguntando(false); abrirRecibido(id); }} />}
     {cotizar && <NuevaCotizacion puedeCrearClientes={puedeCrearClientes} inicial={cotizar} alCerrar={() => setCotizar(null)}
-      alGuardar={q => { setCotizar(null); avisar({ tipo: 'ok', texto: `Cotización ${q.numero} creada. La ves en Cotizaciones.` }); tomarCorreo(); }} />}
+      alGuardar={q => { setCotizar(null); setAviso({ tipo: 'ok', texto: `Cotización ${q.numero} creada. La ves en Cotizaciones.` }); tomarCorreo(); }} />}
     {tarea && <NewTask types={tarea.tipos} onSave={guardarTarea} onClose={() => setTarea(null)} busy={ocupado} error={errorTarea} inicial={tarea.inicial} />}
-  </div>;
+  </>;
 }

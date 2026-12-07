@@ -21,10 +21,12 @@ export interface PropuestaCotizacion {
  * el monto se propone solo (días × tarifa) hasta que se escriba a mano. El total se calcula al vuelo con el impuesto
  * del país del cliente; la API lo vuelve a calcular al guardar.
  */
-export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExterno, alGuardar, alCancelar }: {
+export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExterno, solicitud, alGuardar, alCancelar }: {
   inicial?: Quote; propuesta?: PropuestaCotizacion;
   /** Cliente elegido o creado fuera del formulario (p. ej. desde el análisis de la solicitud) */
   cliente?: ClientSummary | null;
+  /** Lo que mandó el cliente: se guarda como evidencia al crear */
+  solicitud?: { archivo: File | null; texto: string };
   alGuardar: (q: Quote) => void; alCancelar: () => void;
 }) {
   const [normas, setNormas] = useState<Standard[]>([]), [esquemas, setEsquemas] = useState<Scheme[]>([]), [paises, setPaises] = useState<Country[]>([]);
@@ -81,7 +83,7 @@ export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExter
       items: lineas.map(l => ({ normaCodigo: l.norma || null, edicion: l.edicion || null, descripcion: l.descripcion.trim() || 'Servicio', diasAuditor: num(l.dias), monto: num(l.monto) })),
       ...(inicial ? { version: inicial.version } : {}),
     };
-    try { alGuardar(inicial ? await api.updateQuote(inicial.id, cuerpo) : await api.createQuote(cuerpo)); }
+    try { alGuardar(inicial ? await api.updateQuote(inicial.id, cuerpo) : await api.createQuote(cuerpo, solicitud)); }
     catch (err) { setError(errorText(err)); } finally { setOcupado(false); }
   }
 

@@ -10,6 +10,7 @@ import { NuevaCotizacion } from './NuevaCotizacion';
 import { ESTADOS, EstadoCotizacion, SERVICIOS, dinero } from './textos';
 import { Boton } from '../../components/ui/Boton';
 
+const faltan = (n: number) => n === 1 ? 'Falta 1 evidencia' : `Faltan ${n} evidencias`;
 type Filtro = '' | QuoteState | 'SIN_RESPUESTA';
 
 /** Cotizaciones: cifras del embudo comercial, búsqueda, lista y el detalle con sus pasos */
@@ -61,12 +62,12 @@ export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGest
           <td><strong>{c.cliente.razonSocial}</strong><small>{c.cliente.numeroDocumento || 'sin documento'}</small></td>
           <td>{c.normas.join(', ') || '—'}</td>
           <td className="num tabular">{dinero(c.total, c.moneda)}</td>
-          <td><EstadoCotizacion estado={c.estado} dias={c.diasSinRespuesta} /></td>
+          <td><EstadoCotizacion estado={c.estado} dias={c.diasSinRespuesta} />{c.evidenciasFaltantes > 0 && <small>{faltan(c.evidenciasFaltantes)}</small>}</td>
           <td><button className="row-link" onClick={e => { e.stopPropagation(); setAbierta(c.id); }} aria-label={`Abrir ${c.numero}`}><ChevronRight size={16} aria-hidden /></button></td>
         </tr>)}</tbody></table></div>
       <div className="mobile-list">{datos?.contenido.map(c => <button className="mobile-row" key={c.id} onClick={() => setAbierta(c.id)}>
         <span className="mobile-row-main"><strong>{c.cliente.razonSocial}</strong><EstadoCotizacion estado={c.estado} dias={c.diasSinRespuesta} /></span>
-        <span className="mobile-row-meta">{c.numero} · {dinero(c.total, c.moneda)}</span></button>)}</div>
+        <span className="mobile-row-meta">{c.numero} · {dinero(c.total, c.moneda)}{c.evidenciasFaltantes > 0 && ` · ${faltan(c.evidenciasFaltantes)}`}</span></button>)}</div>
       {datos && !datos.contenido.length && <p className="empty-state">{buscado || filtro ? 'Ninguna cotización coincide con la búsqueda.' : 'Aún no hay cotizaciones. Crea la primera con «Nueva cotización».'}</p>}
       <Pagination page={pagina} totalPages={datos?.totalPaginas ?? 1} total={datos?.totalElementos ?? null} noun="cotizaciones" onPage={setPagina} />
     </section>

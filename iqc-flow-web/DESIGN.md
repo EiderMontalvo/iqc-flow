@@ -423,6 +423,15 @@ Registrar, corregir y ver un certificado (empresarial o personal) usan el cajón
 - **Ficha del certificado** (columna de datos del detalle): bloques separados por filetes, sin cajas grises anidadas, en este orden: estado y marca → titular (serif) con su documento → datos clave en dos columnas → ciclo → consulta pública (QR de 112 px en línea con el enlace, copiar y descargar) → alcance (6 líneas y «Ver alcance completo») → documento PDF → marca. El personal sigue el mismo orden (persona, curso y datos, descripción, consulta, PDF).
 - **Estado de un certificado:** la palabra en su tinta («Vigente» en verde), sin punto ni pastilla, igual que el estado en Clientes, Seguimientos y Correos.
 
+### Evidencias y campo de archivo
+- **Lista:** filas separadas por un filete, sin tarjetas: tipo, nombre (descarga), descripción y, en pequeño, peso, quién y cuándo. Lo retirado se pliega aparte, con su motivo.
+- **Lo que falta** va en una línea ámbar con ícono, sin recuadro: es un aviso, no un error.
+- **Campo de archivo** (`CampoArchivo`): una línea discontinua de 44 px para elegir o arrastrar; lo elegido se lista debajo con su peso y una X.
+
+### Resultados de satisfacción
+- **Medidores** de una sola serie en azul, desde cero y con la escala completa (5 o 100). La cifra y cuántas respuestas la sostienen van siempre al lado, en columnas alineadas.
+- **El estado de una encuesta** va en texto («Esperando respuesta», «Requiere atención»), sin pastilla.
+
 ### Aviso sobre negro
 En el acceso, los errores van en una caja oscura casi opaca (`aviso-oscuro`, borde blanco al 10 %, icono rosado), nunca en un bloque claro. En el área de trabajo, los avisos son cajas suaves en la tinta de su estado (`alerta-suave`, `mal-suave`, `ok-suave`).
 
@@ -452,11 +461,15 @@ En el acceso, los errores van en una caja oscura casi opaca (`aviso-oscuro`, bor
 - **Escala de texto (26/11/2026):** `texto` #1a1a2e (17:1) para títulos y datos clave, `texto-2` #59627a (6,1:1) para subtítulos y datos secundarios, `texto-3` #646c80 (5,2:1) para códigos, etiquetas y ayudas. Antes `texto-2` era #434b5e y casi no se distinguía del principal. Vive en el sistema compartido (`iqc-flow-diseno/css/tokens.css`), así que también aplica al portal de consultas en su próxima compilación.
 - **Temática de temporada (26/11/2026):** el fondo va detrás del contenido sin darle `z-index` a `#contenido` (si se le da, los cajones quedan por debajo de la cabecera); no se dibujan íconos en la zona del título (primera fila, columnas de la izquierda); el saludo es una sola frase: «Buenos días, Ana. ¡Feliz Navidad!».
 - **Ficha de un certificado (26/11/2026):** las acciones del PDF (regenerar con la plantilla, reemplazar por otro) van en una fila de botones secundarios, sin recuadro; al elegir un PDF nuevo aparecen «Cancelar» y «Subir este PDF» y se revisa en el visor de la derecha. Las normas de los personales se muestran completas («ISO 27701:2025»).
-- **Bandeja de correos (01/12/2026):** el correo se lee primero; nada de formularios entre el remitente y el texto.
-  - Cabecera de pantalla: «Preguntar con IA» y «Redactar correo»; revisar los buzones es un ícono junto a «buzones revisados hace…», no un botón más.
-  - Filtros: las vistas (Pendientes, Atendidos, Descartados, Todos, No deseado) a la izquierda; Buzón y Tipo con su nombre delante (nunca tres «Todos» sueltos), «Fechas» como botón que abre una fila y el buscador. Si no caben, filtros completos en una segunda fila; nunca un buscador suelto.
-  - Fila de la lista: remitente con buzón y hora; asunto; extracto en su propia línea; etiquetas solo si aportan (sin «Otro», sin «Nuevo», que ya lo dice la negrita).
-  - Lectura: asunto; remitente con círculo de iniciales, «Llegó a <buzón>» y «Original» a la derecha; acciones (Responder primario, Crear cotización, Crear seguimiento; «Resumir con IA» como texto a la derecha); ficha en una franja (Tipo, Estado, Cliente con selects que guardan al elegir, sin «Aplicar») y debajo el motivo de la clasificación; el texto sin caja a 72ch. Las cabeceras de un reenvío se ven como ficha aparte, lo citado con «>» como cita, y se quitan las marcas «[cid:…]».
+- **Bandeja de correos (07/12/2026, reemplaza a la del 01/12):** una app dentro del panel, a sangre, sin cabecera de pantalla ni tarjeta.
+  - Tres columnas con su propio desplazamiento: carpetas y buzones, lista, lectura. Con menos de 1040 px las carpetas se deslizan desde la izquierda; con menos de 760 px la lectura entra por la derecha sobre la lista.
+  - Lista continua (sin páginas), agrupada por fecha. Sin tratar: negrita, hora en azul y punto en el círculo de iniciales. Tipo y estado son ícono o palabra en su tinta, nunca cápsulas. Las acciones de la fila salen al pasar el mouse y todas tienen atajo.
+  - Atender o descartar quita la fila al instante, abre la siguiente y deja un aviso oscuro al pie con «Deshacer». Nada de confirmaciones para lo que se puede deshacer.
+  - Redactar es una ventana en la esquina que no tapa la bandeja (a pantalla completa en el celular); campos en filas sin caja y «Vista previa» con el diseño real.
+  - Lo fijo (avisos, ventana, cajones) va fuera de `.buzon-marco`: un contenedor de consultas lo encerraría debajo de la cabecera.
+- **Adjuntar:** con el botón, arrastrando o pegando una captura; «Carta» abre la lista de cartas emitidas dentro de la misma ventana. Lo adjunto se ve entre el mensaje y la barra, con su peso y una X para quitarlo. La barra con «Enviar» no sale nunca de la vista.
+- **Mensaje recibido:** se ve con el formato de quien lo envió (`MensajeConFormato`), sin caja en el tema claro y sobre una hoja blanca en el oscuro: los colores de una firma están pensados para fondo blanco. Lo citado va plegado. Los enlaces sin color propio van en azul y, en los correos de solo texto, también se pueden pulsar. Un correo sospechoso se queda en texto, sin enlaces.
+- **Correo que recibe el cliente (07/12/2026):** primero el mensaje, sin franja ni imagen arriba; al pie, una línea y la firma con el logo sobre negro. Plantilla en `iqc-flow-api/src/main/resources/correos/plantilla.html`; datos en `iqc.correo-firma`.
 - **Formularios con validación propia (26/11/2026):** `noValidate` y `components/ui/Validacion.tsx`. El título de cada sección va en azul IQC y los obligatorios llevan un asterisco rojo pegado a la etiqueta (sin leyenda); los opcionales lo dicen en la etiqueta («Correo (opcional)»). Al enviar, cada campo vacío (también con solo espacios) o mal escrito se marca en rojo con su mensaje debajo, se enfoca el primero y los mensajes se actualizan en vivo.
 - **Limpieza al escribir (certificados personales, `features/personal/sanitizar.ts`):** número de documento según la regla que envía la API (`patron`: solo dígitos y con su largo máximo para DNI, CE y cédulas); nombres en formato título al salir del campo, como todos los guardados («Diego de la Cruz Huarancca»), solo letras, de 5 a 120 caracteres y al menos nombre y apellido; teléfono solo con dígitos y + ( ) -, de 6 a 15 dígitos; código en mayúsculas, sin espacios, y aviso si ya existe; norma de referencia elegida de la lista del catálogo (más «Otra norma…», que agrega «ISO» si falta); año de la norma solo con 4 dígitos.
 - **Filtros de lista:** la búsqueda a la izquierda y los filtros alineados a la derecha.

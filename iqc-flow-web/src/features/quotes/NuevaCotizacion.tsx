@@ -12,7 +12,8 @@ const ACEPTA = '.pdf,.docx,.eml,.msg,.txt,application/pdf,application/vnd.openxm
 
 /**
  * Nueva cotización. Primero se ofrece partir de la solicitud del cliente (PDF, Word o el texto del correo): se analiza
- * y el formulario empieza lleno, con la solicitud y sus puntos clave al lado. También se puede empezar sin solicitud.
+ * y el formulario empieza lleno, con la solicitud y sus puntos clave al lado; al guardar, queda como evidencia. También se puede
+ * empezar sin solicitud.
  */
 export function NuevaCotizacion({ puedeCrearClientes, alGuardar, alCerrar, inicial }: {
   puedeCrearClientes: boolean; alGuardar: (q: Quote) => void; alCerrar: () => void;
@@ -52,10 +53,10 @@ export function NuevaCotizacion({ puedeCrearClientes, alGuardar, alCerrar, inici
   } : undefined;
 
   if (paso === 'formulario') {
-    return <Drawer onClose={alCerrar} title="Nueva cotización" subtitle="Revisa los datos propuestos antes de guardar. Se numera sola al guardarla."
+    return <Drawer onClose={alCerrar} title="Nueva cotización" subtitle={analisis ? 'Revisa los datos propuestos antes de guardar. La solicitud quedará guardada como evidencia.' : 'Se numera sola al guardarla.'}
       vista={analisis ? <PanelSolicitud analisis={analisis} archivo={archivo} texto={texto} puedeCrearClientes={puedeCrearClientes} clienteElegido={cliente}
         alCrearCliente={setCliente} /> : undefined} wide>
-      <FormularioCotizacion propuesta={propuesta} cliente={cliente} alGuardar={alGuardar} alCancelar={alCerrar} />
+      <FormularioCotizacion propuesta={propuesta} cliente={cliente} solicitud={analisis ? { archivo, texto: texto.trim() } : undefined} alGuardar={alGuardar} alCancelar={alCerrar} />
     </Drawer>;
   }
 

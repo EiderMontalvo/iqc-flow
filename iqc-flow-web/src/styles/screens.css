@@ -383,6 +383,46 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .paso-cotizacion h3 { font-size: var(--tam-sm); }
 .paso-cotizacion .form-actions { padding-top: var(--e4); }
 
+/* Evidencias de la cotización: filas con filete, sin tarjetas */
+.evidencias-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); }
+.evidencias-cabecera h3 { font-size: var(--tam-sm); }
+.evidencias-faltan { display: flex; align-items: flex-start; gap: var(--e2); color: var(--alerta); font-size: var(--tam-sm); }
+.evidencias-faltan svg { flex: none; margin-top: 2px; }
+.evidencias-lista { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde-suave); }
+.evidencias-lista > li { display: grid; gap: var(--e3); padding: var(--e3) 0; border-bottom: 1px solid var(--borde-suave); }
+.evidencia-fila { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--e4); }
+.evidencia-fila > div { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.evidencia-fila > button { flex: none; }
+.evidencia-tipo { color: var(--texto-2); font-size: var(--tam-xs); font-weight: 600; }
+.evidencia-fila a { color: var(--enlace); font-size: var(--tam-md); text-decoration: none; overflow-wrap: anywhere; }
+.evidencia-fila a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.evidencia-fila p { color: var(--texto); font-size: var(--tam-sm); overflow-wrap: anywhere; }
+.evidencia-fila small { color: var(--texto-2); font-size: var(--tam-xs); overflow-wrap: anywhere; }
+.evidencias-agregar, .evidencia-retiro { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e3); }
+.evidencias-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e2); }
+.campo-archivo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e2); min-width: 0; }
+.campo-archivo-etiqueta { color: var(--texto); font-size: var(--tam-sm); font-weight: 600; }
+.campo-archivo-soltar { display: flex; align-items: center; gap: var(--e2); min-height: 44px; padding: var(--e2) var(--e3); border: 1px dashed var(--borde-fuerte); border-radius: var(--radio-sm); color: var(--texto-2); font-size: var(--tam-sm); font-weight: 400; cursor: pointer; }
+.campo-archivo-soltar strong { color: var(--enlace); font-weight: 600; }
+.campo-archivo-soltar svg { flex: none; color: var(--texto-3); }
+.campo-archivo-soltar:hover, .campo-archivo-soltar.encima, .campo-archivo-soltar:focus-within { border-color: var(--accion); background: var(--accion-suave); }
+.campo-archivo ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.campo-archivo li { display: flex; align-items: center; gap: var(--e2); min-height: 36px; font-size: var(--tam-sm); }
+.campo-archivo li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campo-archivo li small { flex: none; color: var(--texto-2); }
+
+/* Satisfacción del cliente */
+.satisfaccion-acciones, .satisfaccion-filtros { display: flex; flex-wrap: wrap; gap: var(--e2); }
+.satisfaccion-filtros { margin-bottom: var(--e4); }
+.satisfaccion-filtros select { width: auto; max-width: 100%; }
+.satisfaccion-resultados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e4); align-items: start; margin-bottom: var(--e5); }
+.satisfaccion-resultados .lista-medidores .cifra, .ficha .lista-medidores .cifra { white-space: nowrap; }
+.satisfaccion-resultados .lista-medidores .cifra small, .ficha .lista-medidores .cifra small { min-width: 8ch; }
+@media (min-width: 761px) { .satisfaccion-resultados .lista-medidores .medidor, .ficha .lista-medidores .medidor { grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) 120px; } }
+.encuesta-enlace { display: flex; gap: var(--e2); }
+.encuesta-enlace input { flex: 1; min-width: 0; text-overflow: ellipsis; }
+@media (max-width: 960px) { .satisfaccion-resultados { grid-template-columns: minmax(0, 1fr); } }
+
 /* Nueva cotización desde la solicitud del cliente */
 .solicitud-paso { gap: var(--e5); }
 .solicitud-intro { display: flex; gap: var(--e3); align-items: flex-start; }

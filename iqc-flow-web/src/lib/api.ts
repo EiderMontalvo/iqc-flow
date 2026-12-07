@@ -106,7 +106,7 @@ export interface MailSummary {
 export interface MailAttachment { indice: number; nombre: string; tipo: string; tamano: number }
 export interface MailSent {
   id: string; cuenta: string; para: string; asunto: string; texto: string; messageId: string | null;
-  correoRecibidoId: string | null; enviadoPor: string | null; enviadoEn: string;
+  correoRecibidoId: string | null; enviadoPor: string | null; enviadoEn: string; adjuntos: MailAttachment[];
 }
 export interface MailThreadItem { id: string; asunto: string; remitenteCorreo: string; fecha: string }
 export interface MailDetail extends Omit<MailSummary, 'extracto' | 'adjuntos' | 'clienteId'> {
@@ -114,6 +114,8 @@ export interface MailDetail extends Omit<MailSummary, 'extracto' | 'adjuntos' | 
   cliente: { id: string; razonSocial: string } | null; tieneEml: boolean;
   adjuntos: MailAttachment[]; hilo: MailThreadItem[]; respuestas: MailSent[];
 }
+/** El correo con su formato, ya limpio por el servidor; `html` nulo si se muestra como texto. `incrustados`: adjuntos que ya se ven en el mensaje */
+export interface MailContent { html: string | null; imagenesExternas: number; incrustados: number[] }
 export interface MailCounters { nuevos: number; enCurso: number; publicidad: number; nuevosPorCuenta: Record<string, number>; nuevosPorTipo: Partial<Record<MailType, number>> }
 export interface MailSyncAccount { cuenta: string; sincronizable: boolean; ultimaPasada: string | null; nuevosUltimaPasada: number; error: string | null }
 export interface MailSyncRun { enCurso: boolean; cuentas: Array<{ cuenta: string; nuevos: number; error: string | null }> }
@@ -173,7 +175,9 @@ export interface QuoteItem { id: string; normaCodigo: string | null; normaNombre
 export interface QuoteSummary {
   id: string; numero: string; cliente: QuoteClient; tipoServicio: QuoteService; normas: string[]; moneda: string; total: number;
   estado: QuoteState; fechaEmision: string; enviadaEn: string | null; respondidaEn: string | null; diasSinRespuesta: number | null;
-  responsable: { id: string; nombre: string }; version: number;
+  responsable: { id: string; nombre: string };
+  /** Cuántas evidencias se esperan según el estado y aún no están */
+  evidenciasFaltantes: number; version: number;
 }
 export interface Quote {
   id: string; numero: string; cliente: QuoteClient; contactoNombre: string | null; contactoCorreo: string | null; esquemaCodigo: string | null;
@@ -183,6 +187,29 @@ export interface Quote {
   enviadaEn: string | null; destinatarios: string | null; respondidaEn: string | null; motivoRespuesta: string | null;
   diasSinRespuesta: number | null; responsable: { id: string; nombre: string }; creadoPor: { id: string; nombre: string } | null;
   items: QuoteItem[]; version: number;
+}
+export type EvidenceType = 'SOLICITUD' | 'CALCULO_DIAS' | 'PROPUESTA' | 'RESPUESTA' | 'CONTRATO' | 'OTRO';
+export interface QuoteEvidence {
+  id: string; tipo: EvidenceType; nombre: string; tipoContenido: string; tamano: number; sha256: string; descripcion: string | null;
+  subidaPor: { id: string; nombre: string } | null; subidaEn: string; retiradaPor: { id: string; nombre: string } | null; retiradaEn: string | null; motivoRetiro: string | null;
+}
+export interface QuoteEvidences { evidencias: QuoteEvidence[]; faltantes: EvidenceType[] }
+export type SurveyService = 'CERTIFICACION' | 'VIGILANCIA' | 'RECERTIFICACION' | 'OTRO';
+export type SurveyQuestion = 'ATENCION' | 'PLANIFICACION' | 'EQUIPO_AUDITOR' | 'INFORME' | 'PLAZOS' | 'SATISFACCION';
+export interface Survey {
+  id: string; cliente: { id: string; nombre: string }; documentoCliente: string | null; servicio: SurveyService; servicioNombre: string; anio: number; normas: string[];
+  estado: 'PENDIENTE' | 'VENCIDA' | 'RESPONDIDA' | 'ANULADA'; enlace: string | null; venceEn: string; creadaPor: string | null; creadaEn: string; enviadaEn: string | null; enviadaA: string | null; motivoAnulacion: string | null;
+  /** Calificaciones de 1 a 5; las que el cliente marcó «No aplica» no vienen */
+  respuesta: { en: string; nombre: string; cargo: string | null; calificaciones: Partial<Record<SurveyQuestion, number>>; recomendacion: number; comentario: string | null; requiereAtencion: boolean } | null;
+}
+export interface SurveyGroup { clave: string; nombre: string; respuestas: number; satisfechos: number }
+export interface SurveyResults {
+  encuestas: number; respondidas: number; requierenAtencion: number; satisfechos: number | null; recomendacionNeta: number | null;
+  preguntas: Array<{ pregunta: SurveyQuestion; titulo: string; promedio: number | null; respuestas: number }>; distribucion: number[];
+  porServicio: SurveyGroup[]; porNorma: SurveyGroup[]; anios: number[]; normas: Array<{ codigo: string; nombre: string }>;
+}
+export interface SurveySendingProposal {
+  cuentas: Array<{ cuenta: string; remitente: string }>; cuentaSugerida: string | null; contactos: Array<{ nombre: string; cargo: string | null; correo: string; principal: boolean }>; asunto: string; texto: string;
 }
 export interface QuoteCounts { borradores: number; enviadas: number; enviadasSinRespuesta: number; aceptadasMes: number; emitidasMes: number; conversion12Meses: number | null; diasSinRespuesta: number }
 export interface RequestAnalysis {
@@ -242,6 +269,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (response.status === 204 || response.headers.get('content-length') === '0' || !response.headers.get('content-type')?.includes('json')) return undefined as T;
   return response.json() as Promise<T>;
 }
+/** El cuerpo de un envío: JSON solo, o JSON (`datos`) y archivos juntos */
+function conArchivos(data: object, archivos: File[]) {
+  if (!archivos.length) return JSON.stringify(data);
+  const body = new FormData();
+  body.append('datos', new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  archivos.forEach(a => body.append('archivos', a, a.name));
+  return body;
+}
 /** PDF dibujado por la API a partir de lo escrito en un formulario; no guarda nada. `señal` cancela la petición anterior */
 async function previewPdf(path: string, body: object, signal: AbortSignal): Promise<Blob> {
   let response: Response;
@@ -259,14 +294,21 @@ export const api = {
   previewPdf,
   mailAccounts: () => request<MailAccount[]>('/correos/estado'),
   sendTestMail: (cuenta: string, para: string) => request<void>('/correos/prueba', { method: 'POST', body: JSON.stringify({ cuenta, para }) }),
+  /** Las cuentas desde las que se puede escribir: la ve quien responde correos, no solo quien configura el servidor */
+  mailSendAccounts: () => request<MailAccount[]>('/correos/cuentas'),
+  mailSentList: (q: { cuenta?: string; texto?: string; pagina: number; tamano: number }) =>
+    request<Page<MailSent>>(`/correos/enviados?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+  mailPreview: (cuenta: string, cuerpo: string) => request<{ html: string }>('/correos/vista-previa', { method: 'POST', body: JSON.stringify({ cuenta, cuerpo }) }),
   mailInbox: (q: MailQuery) => request<Page<MailSummary>>(`/correos/bandeja?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
   mailMessage: (id: string) => request<MailDetail>(`/correos/bandeja/${id}`),
+  mailContent: (id: string) => request<MailContent>(`/correos/bandeja/${id}/contenido`),
   updateMailMessage: (id: string, data: object) => request<MailDetail>(`/correos/bandeja/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   mailCounters: () => request<MailCounters>('/correos/bandeja/contadores'),
   mailSyncStatus: () => request<MailSyncAccount[]>('/correos/bandeja/sincronizacion'),
   mailSyncNow: () => request<MailSyncRun>('/correos/bandeja/sincronizacion', { method: 'POST' }),
-  replyMail: (id: string, data: object) => request<MailSent>(`/correos/bandeja/${id}/respuestas`, { method: 'POST', body: JSON.stringify(data) }),
-  composeMail: (data: object) => request<MailSent>('/correos/enviados', { method: 'POST', body: JSON.stringify(data) }),
+  replyMail: (id: string, data: object, archivos: File[] = []) => request<MailSent>(`/correos/bandeja/${id}/respuestas`, { method: 'POST', body: conArchivos(data, archivos) }),
+  composeMail: (data: object, archivos: File[] = []) => request<MailSent>('/correos/enviados', { method: 'POST', body: conArchivos(data, archivos) }),
+  mailSentAttachmentUrl: (id: string, indice: number) => `${BASE}/correos/enviados/${id}/adjuntos/${indice}`,
   discardMailAds: () => request<{ descartados: number }>('/correos/bandeja/descartar-publicidad', { method: 'POST' }),
   reclassifyMail: () => request<{ revisados: number; cambiaron: number }>('/correos/bandeja/reclasificacion', { method: 'POST' }),
   mailAttachmentUrl: (id: string, indice: number) => `${BASE}/correos/bandeja/${id}/adjuntos/${indice}`,
@@ -364,7 +406,32 @@ export const api = {
   deleteMySignature: () => request<void>('/cartas/mi-firma', { method: 'DELETE' }),
   quoteCounts: () => request<QuoteCounts>('/cotizaciones/resumen'),
   quote: (id: string) => request<Quote>(`/cotizaciones/${id}`),
-  createQuote: (data: object) => request<Quote>('/cotizaciones', { method: 'POST', body: JSON.stringify(data) }),
+  /** Con la solicitud del cliente (archivo, texto pegado o ambos), que queda como su primera evidencia */
+  createQuote: (data: object, solicitud?: { archivo: File | null; texto: string }) => {
+    if (!solicitud?.archivo && !solicitud?.texto) return request<Quote>('/cotizaciones', { method: 'POST', body: JSON.stringify(data) });
+    const body = new FormData();
+    body.append('datos', new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    if (solicitud.archivo) body.append('archivo', solicitud.archivo, solicitud.archivo.name);
+    if (solicitud.texto) body.append('texto', solicitud.texto);
+    return request<Quote>('/cotizaciones', { method: 'POST', body });
+  },
+  surveys: (query: URLSearchParams) => request<Page<Survey>>(`/encuestas?${query}`),
+  surveyResults: (query: URLSearchParams) => request<SurveyResults>(`/encuestas/resultados?${query}`),
+  surveysExcelUrl: (query: URLSearchParams) => `${BASE}/encuestas/excel?${query}`,
+  createSurvey: (data: { clienteId: string; servicio: SurveyService; anio: number }) => request<Survey>('/encuestas', { method: 'POST', body: JSON.stringify(data) }),
+  surveySendingProposal: (id: string) => request<SurveySendingProposal>(`/encuestas/${id}/envio`),
+  sendSurvey: (id: string, data: { cuenta: string; para: string; asunto: string; texto: string }) => request<Survey>(`/encuestas/${id}/envios`, { method: 'POST', body: JSON.stringify(data) }),
+  voidSurvey: (id: string, motivo: string) => request<Survey>(`/encuestas/${id}/anulacion`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  quoteEvidences: (id: string) => request<QuoteEvidences>(`/cotizaciones/${id}/evidencias`),
+  addQuoteEvidence: (id: string, tipo: EvidenceType, archivo: File, descripcion = '') => {
+    const body = new FormData();
+    body.append('tipo', tipo); body.append('archivo', archivo, archivo.name);
+    if (descripcion) body.append('descripcion', descripcion);
+    return request<QuoteEvidences>(`/cotizaciones/${id}/evidencias`, { method: 'POST', body });
+  },
+  withdrawQuoteEvidence: (id: string, evidencia: string, motivo: string) => request<QuoteEvidences>(`/cotizaciones/${id}/evidencias/${evidencia}/retiro`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  quoteEvidenceUrl: (id: string, evidencia: string) => `${BASE}/cotizaciones/${id}/evidencias/${evidencia}/contenido`,
+  quoteEvidencesZipUrl: (id: string) => `${BASE}/cotizaciones/${id}/evidencias/zip`,
   updateQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   sendQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}/envio`, { method: 'POST', body: JSON.stringify(data) }),
   answerQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}/respuesta`, { method: 'POST', body: JSON.stringify(data) }),

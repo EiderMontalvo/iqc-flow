@@ -1,6 +1,6 @@
 import {
   BriefcaseBusiness, Building2, ClipboardCheck, FileSignature, FileText, PenLine, GraduationCap, Handshake, Inbox, ListTodo, Mail, MailWarning, MailX, Megaphone, MessageSquareWarning,
-  Receipt, Reply, Scale, ShieldAlert, ShieldCheck, Sparkles, UserRoundX, UserSearch,
+  Receipt, Reply, Scale, ShieldAlert, ShieldCheck, Smile, Sparkles, UserRoundX, UserSearch,
 } from 'lucide-react';
 
 /**
@@ -16,6 +16,7 @@ export const Icono = {
   clienteActivo: Handshake,
   clienteInactivo: UserRoundX,
   cotizacion: FileSignature,
+  satisfaccion: Smile,
   carta: FileText,
   firma: PenLine,
   seguimiento: ListTodo,

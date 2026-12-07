@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, FileText, Paperclip } from 'lucide-react';
-import { api, type MailAccount, type MailAiSummary, type MailAssistantStatus, type MailDetail, type MailSent, type MailState, type MailType } from '../../lib/api';
-import { errorText, kb, stamp } from '../../lib/format';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Archive, ArrowLeft, Check, Download, Undo2 } from 'lucide-react';
+import { api, NO_DESEADOS, type MailContent, type MailAccount, type MailAiSummary, type MailAssistantStatus, type MailDetail, type MailSent, type MailState, type MailSummary, type MailType } from '../../lib/api';
+import { errorText, initials, stamp } from '../../lib/format';
 import { Icono } from '../../lib/iconos';
 import { BuscadorCliente } from '../../components/BuscadorCliente';
-import { Boton, BotonEnlace } from '../../components/ui/Boton';
+import { Boton, BotonIcono } from '../../components/ui/Boton';
 import type { Borrador } from './borradores';
 import { Compositor, type DatosEnvio, type TonoIa } from './Compositor';
 import { EtiquetaTipo, ESTADOS, TIPOS, nombreCuenta, quienEscribe } from './etiquetas';
+import { ListaAdjuntos } from './ListaAdjuntos';
+import { MensajeConFormato } from './MensajeConFormato';
+import { TextoCorreo } from './TextoCorreo';
 
 const ESTADOS_LISTA = Object.keys(ESTADOS) as MailState[];
 const respuestaDe = (asunto: string) => /^re:/i.test(asunto.trim()) ? asunto.trim() : `Re: ${asunto.trim()}`;
@@ -18,64 +21,49 @@ function origenDelTipo(d: MailDetail) {
   return d.origenTipo === 'MANUAL' ? 'Tipo elegido por una persona' : `Clasificado por ${d.origenTipo === 'IA' ? 'IA' : 'reglas'}${motivo}`;
 }
 
-/** Iniciales para el círculo del remitente: «Veit Rodriguez» → «VR»; un correo sin nombre, su primera letra */
-const iniciales = (nombre: string) => nombre.replace(/<.*?>|["']/g, '').split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('') || '?';
-
-type Bloque = { clase: 'texto'; texto: string } | { clase: 'reenvio'; filas: Array<[string, string]> } | { clase: 'cita'; texto: string };
-const CABECERA_REENVIO = /^\s*(De|From|Enviado(?: el)?|Sent|Fecha|Date|Para|To|CC|Cc|CCO|Asunto|Subject|Importancia|Importance)\s*:\s*(.*)$/;
-const SEPARADOR_REENVIO = /^\s*-{3,}\s*(Original Message|Mensaje original|Forwarded message|Mensaje reenviado)?\s*-{0,}\s*$/i;
-
-/**
- * Parte el texto plano en bloques para leerlo mejor: las cabeceras de un reenvío («De: / Enviado el: / Para: / Asunto:») se ven como una
- * ficha aparte y lo citado con «>» como cita; el resto es el mensaje. Solo cambia cómo se ve: el texto es el mismo
- */
-function bloques(texto: string): Bloque[] {
-  const lineas = texto.split(/\r?\n/), salida: Bloque[] = [];
-  let i = 0, suelto: string[] = [];
-  const cerrar = () => { const t = suelto.join('\n').replace(/^\n+|\n+$/g, ''); if (t) salida.push({ clase: 'texto', texto: t }); suelto = []; };
-  while (i < lineas.length) {
-    let j = i; const filas: Array<[string, string]> = [];
-    if (SEPARADOR_REENVIO.test(lineas[j])) j++;
-    for (let m; j < lineas.length && (m = CABECERA_REENVIO.exec(lineas[j])); j++) filas.push([m[1], m[2]]);
-    if (filas.length >= 2) { cerrar(); salida.push({ clase: 'reenvio', filas }); i = j; continue; }
-    if (/^\s*>/.test(lineas[i])) {
-      cerrar(); const citadas: string[] = [];
-      for (; i < lineas.length && /^\s*>/.test(lineas[i]); i++) citadas.push(lineas[i].replace(/^\s*>\s?/, ''));
-      salida.push({ clase: 'cita', texto: citadas.join('\n') }); continue;
-    }
-    suelto.push(lineas[i]); i++;
-  }
-  cerrar();
-  return salida;
-}
-
-function TextoCorreo({ texto }: { texto: string }) {
-  const partes = useMemo(() => bloques(texto), [texto]);
-  return <div className="correo-texto">{partes.map((b, i) => b.clase === 'reenvio'
-    ? <dl key={i} className="correo-reenvio">{b.filas.map(([k, v], j) => <div key={j}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-    : b.clase === 'cita' ? <blockquote key={i}>{b.texto}</blockquote>
-    : <p key={i}>{b.texto}</p>)}</div>;
-}
-
 interface Props {
-  detalle: MailDetail; guardando: boolean; puedeResponder: boolean; puedeCotizar: boolean; puedeSeguimiento: boolean; ia: MailAssistantStatus | null;
-  cuentasEnvio: MailAccount[]; borrador: Borrador | undefined;
+  /** Nulo mientras llega */
+  contenido: MailContent | null;
+  detalle: MailDetail; guardando: boolean; puedeResponder: boolean; puedeCotizar: boolean; puedeSeguimiento: boolean; puedeCartas: boolean; ia: MailAssistantStatus | null;
+  cuentasEnvio: MailAccount[] | null; borrador: Borrador | undefined;
+  /** Sube cada vez que se pide responder con el teclado */
+  pedidoRespuesta: number;
   alCambiarBorrador: (b: Borrador | null) => void; alActualizar: (parche: object) => Promise<void>;
-  alEnviado: (enviado: MailSent, atendido: boolean) => void; alAbrirOtro: (id: string) => void; alVolver: () => void;
+  alEnviado: (enviado: MailSent, atendido: boolean) => void; alAbrirOtro: (id: string) => void; alVolver: () => void; alCambiarEstado: (e: MailState) => void;
   alCotizar: () => void; alSeguimiento: () => void; alIrAClientes: () => void;
 }
 
-/** Lectura de un correo: quién lo escribió, qué hacer con él, el texto (siempre texto plano), y debajo la respuesta, los adjuntos y el hilo */
+/** Asunto y remitente: salen de la fila de la lista, así se ven al instante mientras llega el texto */
+export function CabeceraCorreo({ correo: c, children }: { correo: MailSummary | MailDetail; children?: ReactNode }) {
+  const para = 'para' in c ? c.para : null, cc = 'cc' in c ? c.cc : null;
+  return <header className="correo-cabecera">
+    <h2 id="correo-asunto" tabIndex={-1}>{c.asunto || '(sin asunto)'}</h2>
+    <div className="correo-remite">
+      <span className="correo-avatar" aria-hidden>{initials(quienEscribe(c))}</span>
+      <div className="correo-remite-datos">
+        <p><strong>{quienEscribe(c)}</strong>{c.remitenteNombre && <> <span className="correo-direccion">{c.remitenteCorreo}</span></>}</p>
+        <p className="correo-meta">Para {nombreCuenta(c.cuenta)}{/[,;]/.test(para ?? '') && <> · {para}</>}{cc && <> · Cc {cc}</>}</p>
+      </div>
+      <time className="correo-meta" dateTime={c.fecha}>{stamp(c.fecha)}</time>
+    </div>
+    {children}
+  </header>;
+}
+
+/** Lectura de un correo: la barra de acciones fija arriba y, debajo, quién escribe, el mensaje (con su formato si lo trae), los adjuntos, lo respondido y la respuesta */
 export function LecturaCorreo(p: Props) {
-  const d = p.detalle;
+  const d = p.detalle, sospechoso = d.tipo === 'SOSPECHOSO', html = sospechoso ? null : p.contenido?.html;
+  // Los logos de la firma ya se ven en el mensaje: no se repiten como adjuntos
+  const adjuntos = html ? d.adjuntos.filter(a => !p.contenido!.incrustados.includes(a.indice)) : d.adjuntos;
   const [respondiendo, setRespondiendo] = useState(!!p.borrador), [vinculando, setVinculando] = useState(false);
   const [resumen, setResumen] = useState<MailAiSummary | null>(null), [resumiendo, setResumiendo] = useState(false), [errorIa, setErrorIa] = useState('');
   const compositor = useRef<HTMLElement>(null), respuestasPrevias = useRef(d.respuestas.length), esperaFoco = useRef(false);
-  const iaLista = !!p.ia?.disponible;
+  const iaLista = !!p.ia?.disponible, abierto = d.estado === 'NUEVO' || d.estado === 'EN_CURSO';
+  useEffect(() => { if (p.pedidoRespuesta) setRespondiendo(true); }, [p.pedidoRespuesta]);
   // El texto se muestra sin las rachas de líneas vacías que dejan los correos con plantilla
   // y sin las marcas de imágenes incrustadas («[cid:image002.png@…]»), que no se pueden mostrar y solo estorban
   const texto = useMemo(() => d.texto.replace(/\[cid:[^\]\s]+\]/g, '').replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim(), [d.texto]);
-  useEffect(() => { if (respondiendo) compositor.current?.scrollIntoView({ block: 'nearest' }); }, [respondiendo]);
+  useEffect(() => { if (respondiendo) compositor.current?.scrollIntoView({ block: 'start' }); }, [respondiendo]);
   // Tras enviar, el foco pasa al encabezado de las respuestas enviadas (si no, caería al principio de la página)
   useEffect(() => {
     if (d.respuestas.length > respuestasPrevias.current) { document.getElementById('correo-resp-t')?.focus(); esperaFoco.current = false; }
@@ -89,41 +77,38 @@ export function LecturaCorreo(p: Props) {
   }
   const generar = (tono: TonoIa, instrucciones: string) => api.mailAiDraft(d.id, { tono, ...(instrucciones ? { instrucciones } : {}) });
   async function enviar(datos: DatosEnvio) {
-    const enviado = await api.replyMail(d.id, { cuenta: datos.cuenta, asunto: datos.asunto, cuerpo: datos.cuerpo, marcarAtendido: datos.marcarAtendido });
+    const enviado = await api.replyMail(d.id, { cuenta: datos.cuenta, asunto: datos.asunto, cuerpo: datos.cuerpo, marcarAtendido: datos.marcarAtendido }, datos.adjuntos);
     p.alCambiarBorrador(null); setRespondiendo(false); p.alEnviado(enviado, datos.marcarAtendido);
     // Red de seguridad: si la lista de respuestas no llega a tiempo, el foco no se queda perdido en el cuerpo de la página
     esperaFoco.current = true;
     window.setTimeout(() => { if (esperaFoco.current && document.activeElement === document.body) document.getElementById('correo-asunto')?.focus(); esperaFoco.current = false; }, 2000);
   }
   const quitarBorrador = () => { p.alCambiarBorrador(null); setRespondiendo(false); };
-  const motivoIa = iaLista ? undefined : 'correos-ia-motivo';
 
-  return <article className="correo-lectura-cuerpo" aria-labelledby="correo-asunto">
-    <Boton variante="texto" icono={ArrowLeft} className="solo-movil" onClick={p.alVolver}>Volver a la lista</Boton>
-    <header className="correo-cabecera">
-      <h2 id="correo-asunto" tabIndex={-1}>{d.asunto || '(sin asunto)'}</h2>
-      <div className="correo-remite">
-        <span className="correo-avatar" aria-hidden>{iniciales(quienEscribe(d))}</span>
-        <div className="correo-remite-datos">
-          <p><strong>{quienEscribe(d)}</strong>{d.remitenteNombre && <> <span className="correo-direccion">{d.remitenteCorreo}</span></>}</p>
-          <p className="correo-meta"><time dateTime={d.fecha}>{stamp(d.fecha)}</time> · Llegó a {nombreCuenta(d.cuenta)}
-            {(d.cc || /[,;]/.test(d.para ?? '')) && <> · Para {d.para}{d.cc && <> · Cc {d.cc}</>}</>}</p>
-        </div>
-        {d.tieneEml && <BotonEnlace variante="texto" icono={Download} href={api.mailEmlUrl(d.id)} title="Descargar el correo original (.eml)">Original</BotonEnlace>}
-      </div>
-    </header>
-
-    <div className="correo-acciones" role="group" aria-label="Qué hacer con este correo">
-      {p.puedeResponder && <Boton variante="primario" pequeno icono={Icono.responder} onClick={() => setRespondiendo(true)} disabled={respondiendo}>Responder</Boton>}
-      {p.puedeCotizar && <Boton variante="secundario" pequeno icono={Icono.cotizacion} onClick={p.alCotizar}>Crear cotización</Boton>}
-      {p.puedeSeguimiento && <Boton variante="secundario" pequeno icono={Icono.seguimiento} onClick={p.alSeguimiento}>Crear seguimiento</Boton>}
-      {p.puedeResponder && <Boton variante="texto" pequeno icono={Icono.ia} className="correo-accion-ia" onClick={resumir} cargando={resumiendo} disabled={!iaLista || resumiendo || !!resumen}
-        aria-describedby={motivoIa}>Resumir con IA</Boton>}
+  return <article className="correo-lectura" aria-labelledby="correo-asunto">
+    <div className="correo-acciones" role="toolbar" aria-label="Qué hacer con este correo">
+      <BotonIcono etiqueta="Volver a la lista" icono={ArrowLeft} className="solo-una-columna" onClick={p.alVolver} />
+      {p.puedeResponder && <>
+        <Boton variante="secundario" pequeno icono={Icono.responder} title="R" onClick={() => setRespondiendo(true)} disabled={respondiendo}>Responder</Boton>
+        {abierto ? <>
+          <Boton variante="secundario" pequeno icono={Check} title="E" disabled={p.guardando} onClick={() => p.alCambiarEstado('ATENDIDO')}>Atendido</Boton>
+          <BotonIcono etiqueta="Descartar (Supr)" icono={Archive} disabled={p.guardando} onClick={() => p.alCambiarEstado('DESCARTADO')} /></>
+          : <Boton variante="secundario" pequeno icono={Undo2} disabled={p.guardando} onClick={() => p.alCambiarEstado('NUEVO')}>Volver a pendientes</Boton>}
+      </>}
+      <span className="correo-acciones-resto">
+        {p.puedeCotizar && <Boton variante="texto" pequeno icono={Icono.cotizacion} onClick={p.alCotizar} aria-label="Crear cotización" title="Crear cotización"><span className="correo-accion-texto">Cotizar</span></Boton>}
+        {p.puedeSeguimiento && <Boton variante="texto" pequeno icono={Icono.seguimiento} onClick={p.alSeguimiento} aria-label="Crear seguimiento" title="Crear seguimiento"><span className="correo-accion-texto">Seguimiento</span></Boton>}
+        {p.puedeResponder && <Boton variante="texto" pequeno icono={Icono.ia} onClick={resumir} cargando={resumiendo} disabled={!iaLista || resumiendo || !!resumen}
+          aria-label="Resumir con IA" title={iaLista ? 'Resumir con IA' : p.ia?.motivo ?? 'El asistente de IA está apagado'}><span className="correo-accion-texto">Resumir</span></Boton>}
+        {d.tieneEml && <a className="icon-button" href={api.mailEmlUrl(d.id)} aria-label="Descargar el correo original" title="Descargar el correo original (.eml)"><Download size={17} aria-hidden /></a>}
+      </span>
     </div>
+    <div className="correo-hoja">
+    <CabeceraCorreo correo={d} />
 
     {/* La ficha: tipo, estado y cliente en una sola línea. Tipo y estado se guardan al elegir (sin «Aplicar») */}
     <div className="correo-ficha">
-      <label className="correo-ficha-campo"><span>Tipo</span>
+      <label className="correo-ficha-campo" title={origenDelTipo(d)}><span>Tipo</span>
         <select value={d.tipo} disabled={!p.puedeResponder || p.guardando} onChange={e => void p.alActualizar({ tipo: e.target.value as MailType })}>
           {(Object.keys(TIPOS) as MailType[]).map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select></label>
       <label className="correo-ficha-campo"><span>Estado</span>
@@ -137,7 +122,6 @@ export function LecturaCorreo(p: Props) {
           : <span className="correo-direccion">Sin vincular</span>}
       </div>
     </div>
-    <p className="correo-motivo">{origenDelTipo(d)}</p>
     {vinculando && !d.cliente && <BuscadorCliente etiqueta="Buscar cliente" value={null} onChange={c => { if (c) { setVinculando(false); void p.alActualizar({ clienteId: c.id }); } }} />}
 
     {/* La región existe siempre: un lector de pantalla solo anuncia lo que aparece en una región que ya estaba en la página */}
@@ -153,32 +137,34 @@ export function LecturaCorreo(p: Props) {
       </div>}
     </div>
 
-    <section className="correo-texto-zona" aria-label="Texto del correo">
+    <section className="correo-texto-zona" aria-label="Mensaje" aria-busy={!p.contenido}>
+      {sospechoso && <p className="notice" role="note">Marcado como sospechoso: se muestra solo el texto, sin enlaces ni imágenes. Si es de confianza, cámbiale el tipo.</p>}
+      {html ? <MensajeConFormato contenido={{ ...p.contenido!, html }} imagenesAlAbrir={!NO_DESEADOS.includes(d.tipo)} /> : !p.contenido && !sospechoso ? <div className="correo-formato-espera" /> : <>
       {d.textoTruncado && <p className="notice" role="note">El correo es muy largo y aquí se muestra solo el principio. El mensaje completo está en el original (.eml).</p>}
-      {texto ? <TextoCorreo texto={texto} /> : <p className="correo-sin-texto">Sin texto: el correo solo trae adjuntos o imágenes.</p>}
+      {texto ? <TextoCorreo texto={texto} sinEnlaces={sospechoso} /> : <p className="correo-sin-texto">Sin texto: el correo solo trae adjuntos o imágenes.</p>}</>}
     </section>
 
-    {p.puedeResponder && respondiendo && <section ref={compositor} aria-labelledby="correo-resp-nueva-t" className="correo-compositor-zona">
-      <h3 id="correo-resp-nueva-t">Tu respuesta</h3>
-      <Compositor modo="respuesta" cuentas={p.cuentasEnvio} cuentaPorDefecto={d.cuenta} borrador={borradorBase} ia={p.ia} alGenerar={generar}
-        alCambiar={p.alCambiarBorrador} alEnviar={enviar} alCancelar={quitarBorrador} />
+    {adjuntos.length > 0 && <section aria-labelledby="correo-adjuntos-t">
+      <h3 id="correo-adjuntos-t">{adjuntos.length === 1 ? '1 adjunto' : `${adjuntos.length} adjuntos`}</h3>
+      <ListaAdjuntos adjuntos={adjuntos} url={i => api.mailAttachmentUrl(d.id, i)} />
+      <p className="field-help">Ábrelos solo si confías en quien los envía.</p>
     </section>}
 
-    {d.adjuntos.length > 0 && <section aria-labelledby="correo-adjuntos-t">
-      <h3 id="correo-adjuntos-t"><Paperclip size={14} aria-hidden /> Adjuntos ({d.adjuntos.length})</h3>
-      <ul className="correo-adjuntos">{d.adjuntos.map(a => <li key={a.indice}>
-        <a href={api.mailAttachmentUrl(d.id, a.indice)} download><FileText size={14} aria-hidden />{a.nombre}</a><span>{a.tipo} · {kb(a.tamano)}</span></li>)}</ul>
-      <p className="field-help">Los adjuntos se descargan sin abrirse. Ábrelos solo si confías en quien los envía.</p>
-    </section>}
-
-    {d.respuestas.length > 0 && <section aria-labelledby="correo-resp-t"><h3 id="correo-resp-t" tabIndex={-1}>Respuestas enviadas ({d.respuestas.length})</h3>
+    {d.respuestas.length > 0 && <section aria-labelledby="correo-resp-t"><h3 id="correo-resp-t" tabIndex={-1}>{d.respuestas.length === 1 ? 'Respuesta enviada' : `${d.respuestas.length} respuestas enviadas`}</h3>
       {d.respuestas.map(r => <article className="correo-respuesta" key={r.id}>
         <p className="correo-respuesta-meta">De {nombreCuenta(r.cuenta)} a <span className="correo-direccion">{r.para}</span> · <time dateTime={r.enviadoEn}>{stamp(r.enviadoEn)}</time></p>
-        <TextoCorreo texto={r.texto} /></article>)}</section>}
+        <TextoCorreo texto={r.texto} />{r.adjuntos.length > 0 && <ListaAdjuntos adjuntos={r.adjuntos} url={i => api.mailSentAttachmentUrl(r.id, i)} />}</article>)}</section>}
+
+    {p.puedeResponder && (respondiendo
+      ? <section ref={compositor} className="correo-responder" aria-label="Tu respuesta">
+        <Compositor modo="respuesta" cuentas={p.cuentasEnvio} cuentaPorDefecto={d.cuenta} borrador={borradorBase} puedeCartas={p.puedeCartas} ia={p.ia} alGenerar={generar}
+          alCambiar={p.alCambiarBorrador} alEnviar={enviar} alDescartar={quitarBorrador} /></section>
+      : <button type="button" className="correo-responder-entrada" onClick={() => setRespondiendo(true)}><Icono.responder size={16} aria-hidden />Responder a {quienEscribe(d)}</button>)}
 
     {d.hilo.length > 0 && <section aria-labelledby="correo-hilo-t"><h3 id="correo-hilo-t">En la misma conversación</h3>
       <ul className="correo-hilo">{d.hilo.map(h => <li key={h.id}><Boton variante="texto" onClick={() => p.alAbrirOtro(h.id)}>{h.asunto || '(sin asunto)'}</Boton>
         <span>{h.remitenteCorreo} · <time dateTime={h.fecha}>{stamp(h.fecha)}</time></span></li>)}</ul></section>}
+    </div>
   </article>;
 }
 

@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Ban, Check, Copy, Pencil, Send } from 'lucide-react';
-import { api, type Quote } from '../../lib/api';
+import { api, type EvidenceType, type Quote } from '../../lib/api';
 import { day, errorText, isoDay } from '../../lib/format';
 import { Drawer } from '../../components/Drawer';
+import { CampoArchivo } from './CampoArchivo';
+import { Evidencias } from './Evidencias';
 import { FormularioCotizacion } from './FormularioCotizacion';
 import { EstadoCotizacion, SERVICIOS, dinero } from './textos';
 import { Boton } from '../../components/ui/Boton';
@@ -11,7 +13,7 @@ type Accion = 'ver' | 'editar' | 'enviar' | 'responder' | 'anular';
 
 /**
  * Detalle de una cotización y sus pasos: editar o enviar el borrador, registrar la respuesta del cliente, anular o
- * duplicar. Cada paso pide solo lo necesario (fecha, destinatarios, motivo).
+ * duplicar. Cada paso pide solo lo necesario (fecha, destinatarios, motivo) y ofrece guardar su evidencia.
  */
 export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alAbrir }: {
   id: string; puedeGestionar: boolean; alCerrar: () => void; alCambiar: () => void; alAbrir: (id: string) => void;
@@ -19,15 +21,20 @@ export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alA
   const [q, setQ] = useState<Quote | null>(null), [accion, setAccion] = useState<Accion>('ver');
   const [error, setError] = useState(''), [aviso, setAviso] = useState(''), [ocupado, setOcupado] = useState(false);
   const [fecha, setFecha] = useState(isoDay(new Date())), [destinatarios, setDestinatarios] = useState(''), [aceptada, setAceptada] = useState('SI'), [motivo, setMotivo] = useState('');
+  const [prueba, setPrueba] = useState<File[]>([]), [recarga, setRecarga] = useState(0);
   useEffect(() => { api.quote(id).then(setQ).catch(e => setError(errorText(e))); }, [id]);
   function abrirPaso(a: Accion) {
-    setAccion(a); setError(''); setAviso(''); setMotivo(''); setFecha(isoDay(new Date()));
+    setAccion(a); setError(''); setAviso(''); setMotivo(''); setPrueba([]); setFecha(isoDay(new Date()));
     if (a === 'enviar') setDestinatarios(q?.contactoCorreo || '');
   }
-  async function correr(paso: () => Promise<Quote>, ok: string) {
+  /** Primero el paso y luego su evidencia: si esta falla, el paso ya quedó y se dice, para que no se repita */
+  async function correr(paso: () => Promise<Quote>, ok: string, tipo?: EvidenceType) {
     setOcupado(true); setError(''); setAviso('');
-    try { const n = await paso(); setQ(n); setAccion('ver'); setAviso(ok); alCambiar(); }
-    catch (e) { setError(errorText(e)); } finally { setOcupado(false); }
+    try {
+      const n = await paso();
+      if (tipo && prueba[0]) await api.addQuoteEvidence(n.id, tipo, prueba[0]).catch(e => setError(`El paso quedó registrado, pero la evidencia no se guardó: ${errorText(e)} Agrégala en «Evidencias».`));
+      setQ(n); setAccion('ver'); setAviso(ok); setRecarga(r => r + 1); alCambiar();
+    } catch (e) { setError(errorText(e)); } finally { setOcupado(false); }
   }
   async function duplicar() {
     if (!q) return;
@@ -35,8 +42,8 @@ export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alA
     try { const n = await api.duplicateQuote(q.id); alCambiar(); alAbrir(n.id); }
     catch (e) { setError(errorText(e)); } finally { setOcupado(false); }
   }
-  const enviarPaso = (e: FormEvent) => { e.preventDefault(); q && correr(() => api.sendQuote(q.id, { fecha, destinatarios, version: q.version }), 'Cotización marcada como enviada. Si no hay respuesta, se creará una tarea de seguimiento.'); };
-  const responderPaso = (e: FormEvent) => { e.preventDefault(); q && correr(() => api.answerQuote(q.id, { aceptada: aceptada === 'SI', fecha, motivo, version: q.version }), aceptada === 'SI' ? 'Respuesta registrada: aceptada.' : 'Respuesta registrada: rechazada.'); };
+  const enviarPaso = (e: FormEvent) => { e.preventDefault(); q && correr(() => api.sendQuote(q.id, { fecha, destinatarios, version: q.version }), 'Cotización marcada como enviada. Si no hay respuesta, se creará una tarea de seguimiento.', 'PROPUESTA'); };
+  const responderPaso = (e: FormEvent) => { e.preventDefault(); q && correr(() => api.answerQuote(q.id, { aceptada: aceptada === 'SI', fecha, motivo, version: q.version }), aceptada === 'SI' ? 'Respuesta registrada: aceptada.' : 'Respuesta registrada: rechazada.', 'RESPUESTA'); };
   const anularPaso = (e: FormEvent) => { e.preventDefault(); q && correr(() => api.voidQuote(q.id, { motivo, version: q.version }), 'Cotización anulada.'); };
 
   return <Drawer onClose={alCerrar} wide title={<span className="mono">{q?.numero || 'Cargando…'}</span>}
@@ -73,6 +80,8 @@ export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alA
         </dl>
         {q.alcance && <section className="ficha-seccion"><h3>Alcance</h3><p className="detail-notes">{q.alcance}</p></section>}
 
+        <Evidencias cotizacionId={q.id} puedeGestionar={puedeGestionar && accion === 'ver'} recarga={recarga} alCambiar={alCambiar} />
+
         <section className="ficha-seccion"><h3>Historial</h3>
           <ol className="cot-historial">
             <li><strong>Emitida</strong><span>{day(q.fechaEmision)}{q.creadoPor ? ` · ${q.creadoPor.nombre}` : ''}</span></li>
@@ -89,6 +98,7 @@ export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alA
             <label>Fecha de envío<input type="date" required max={isoDay(new Date())} value={fecha} onChange={e => setFecha(e.target.value)} /></label>
             <label>Destinatarios<input maxLength={1000} value={destinatarios} onChange={e => setDestinatarios(e.target.value)} placeholder="Correos o nombres, separados por comas" /></label>
           </div>
+          <CampoArchivo etiqueta="Propuesta enviada, como evidencia (opcional)" archivos={prueba} alCambiar={setPrueba} bloqueado={ocupado} />
           <div className="form-actions"><Boton type="button" variante="secundario" onClick={() => setAccion('ver')}>Volver</Boton><Boton type="submit" variante="primario" disabled={ocupado}>Marcar como enviada</Boton></div>
         </form>}
         {accion === 'responder' && <form className="paso-cotizacion" onSubmit={responderPaso}>
@@ -99,6 +109,7 @@ export function DetalleCotizacion({ id, puedeGestionar, alCerrar, alCambiar, alA
           </div>
           <label>{aceptada === 'SI' ? 'Comentario (opcional)' : 'Motivo del rechazo'}<input required={aceptada === 'NO'} maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)}
             placeholder={aceptada === 'SI' ? 'Ej.: aceptó por correo el 24/11' : 'Ej.: eligió otra certificadora por precio'} /></label>
+          <CampoArchivo etiqueta="Correo o documento del cliente, como evidencia (opcional)" archivos={prueba} alCambiar={setPrueba} bloqueado={ocupado} />
           <div className="form-actions"><Boton type="button" variante="secundario" onClick={() => setAccion('ver')}>Volver</Boton><Boton type="submit" variante="primario" disabled={ocupado}>Registrar respuesta</Boton></div>
         </form>}
         {accion === 'anular' && <form className="paso-cotizacion" onSubmit={anularPaso}>
