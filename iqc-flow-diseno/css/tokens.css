@@ -146,9 +146,10 @@
   --superficie: #14151c;
   --superficie-2: #1a1b23;
   --superficie-hundida: #101116;
-  --borde: #2a2c38;
-  --borde-suave: #22232d;
-  --borde-fuerte: #3b3e4d;
+  /* 10/12/2026: subidos para que filas y contornos se distingan sobre grafito (borde 1,6:1 y fuerte 2,3:1 sobre la superficie) */
+  --borde: #363a4a;
+  --borde-suave: #2c2f3c;
+  --borde-fuerte: #4c5166;
   --texto: #f2f3f7;
   --texto-suave: #d4d7e1;
   --texto-2: #aeb2c2;

@@ -13,7 +13,7 @@ export function Cartas({ puedeGenerar }: { puedeGenerar: boolean }) {
   const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [pagina, setPagina] = useState(0), [recarga, setRecarga] = useState(0);
   const [datos, setDatos] = useState<Page<LetterSummary> | null>(null), [error, setError] = useState('');
   const [creando, setCreando] = useState(false), [abierta, setAbierta] = useState<LetterSummary | null>(null);
-  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 300); return () => window.clearTimeout(t); }, [texto]);
+  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 200); return () => window.clearTimeout(t); }, [texto]);
   const consulta = useMemo(() => {
     const q = new URLSearchParams({ pagina: String(pagina), tamano: '20' });
     if (buscado) q.set('texto', buscado);

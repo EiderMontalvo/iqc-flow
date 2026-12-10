@@ -337,7 +337,7 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
   const [normas, setNormas] = useState<string[]>([]);
   useEffect(() => { api.brands().then(setBrands).catch(() => {}); api.documentTypes().then(setTypes).catch(() => {}); api.tools().then(setTools).catch(() => {});
     api.standards().then(l => setNormas(l.map(n => n.nombreCorto))).catch(() => {}); }, []);
-  useEffect(() => { const t = window.setTimeout(() => setDebounced(text.trim()), 300); return () => window.clearTimeout(t); }, [text]);
+  useEffect(() => { const t = window.setTimeout(() => setDebounced(text.trim()), 200); return () => window.clearTimeout(t); }, [text]);
   const query = useMemo(() => { const q = new URLSearchParams(); if (debounced) q.set('texto', debounced); if (country) q.set('pais', country); if (state) q.set('estado', state); if (orden !== 'RECIENTES') q.set('orden', orden); return q; }, [debounced, country, state, orden]);
   useEffect(() => {
     let active = true;

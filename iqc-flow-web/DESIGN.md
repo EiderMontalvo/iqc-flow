@@ -50,7 +50,7 @@ colors:
   grafito-fondo: "#0b0c10"
   grafito-superficie: "#14151c"
   grafito-superficie-2: "#1a1b23"
-  grafito-borde: "#2a2c38"
+  grafito-borde: "#363a4a"
   grafito-texto: "#f2f3f7"
   grafito-texto-2: "#aeb2c2"
   grafito-accion: "#8f9bff"
@@ -379,6 +379,9 @@ Cabecera fija en `label` con `texto-2`, celdas de 12 × 16 px con borde inferior
 
 ### Cajón de detalle
 Panel lateral derecho de 600 px (920 px el ancho), cabecera fija con título y subtítulo, entrada de 220 ms desde 24 px. El detalle del certificado lleva caja de datos con rótulos en `label`, el titular en serif, el ciclo de 3 años con la marca de hoy y el QR en caja propia.
+- **Cajón armado (10/12/2026, Cotizaciones):** cuando un detalle reúne varias tareas, el `Drawer` recibe `pestanas` y `pie`. Las pestañas (`PestanasCajon`: texto con subrayado azul de 2 px, cifra en `texto-3` y punto ámbar con texto oculto si falta algo) van dentro de la cabecera fija; las acciones van en un pie fijo con borde superior, las secundarias a la izquierda y la principal a la derecha. Solo el cuerpo se desplaza. Un paso (editar, enviar, responder, anular) ocupa el cuerpo en lugar de las pestañas, con su título, una línea de contexto (cliente · total) y sus botones al final del formulario; «Volver» regresa a la pestaña donde se estaba.
+- **Detalle de cotización:** Resumen (cliente, normas y montos, datos, alcance, notas internas) · Evidencias (con su cifra) · Historial. La tabla de montos lleva contorno propio de 1 px `borde` con radio 8 px, totales sobre `superficie-2` y se mantiene como tabla en móvil con celdas ceñidas.
+- **Bordes en oscuro (10/12/2026):** `borde` #363a4a (1,6:1 sobre la superficie), `borde-suave` #2c2f3c y `borde-fuerte` #4c5166 (2,3:1); los anteriores (#2a2c38, #22232d, #3b3e4d) no dejaban ver filas ni contornos.
 
 ### Vence en
 Días que le quedan a un certificado dentro de la ventana de 90 días de «por vencer». Texto en 0.8125rem 650 tabular («Quedan 11 días», «Vence hoy», «Venció hace N días») y una pista de 6 px que se acorta según se acerca la fecha. Tinta `alerta` y, en los últimos 30 días, `mal`. Sin fecha: «Sin fecha» en `texto-3`.

@@ -100,7 +100,7 @@ export function Clients({ canWrite, canArchive, canReadActivities, canWriteActiv
     return () => { active = false; };
   }, [refresh]);
   const filtrar = (estado: ClientStatus | 'TODOS') => { setFilter(filter === estado ? 'TODOS' : estado); setPage(0); };
-  useEffect(() => { const timer = window.setTimeout(() => setDebounced(text.trim()), 300); return () => window.clearTimeout(timer); }, [text]);
+  useEffect(() => { const timer = window.setTimeout(() => setDebounced(text.trim()), 200); return () => window.clearTimeout(timer); }, [text]);
   useEffect(() => {
     let active = true;
     const query = new URLSearchParams({ pagina: String(page), tamano: '15' });

@@ -54,6 +54,42 @@ const SCREENS: Record<Screen, ScreenDef> = {
   settings: { label: 'Configuración', icon: SlidersHorizontal, permission: 'organizacion:configurar' },
 };
 
+/**
+ * Dirección de cada pantalla (10/12/2026): «#/cotizaciones», con los filtros con que se abrió («#/empresariales?pais=PE»).
+ * Recargar la página vuelve a la misma pantalla y atrás / adelante del navegador recorren las pantallas. Va en el «#» porque el
+ * hosting sirve el panel como archivos estáticos: una ruta sin «#» daría 404 al recargar.
+ */
+const RUTAS: Record<Screen, string> = {
+  overview: 'hoy',
+  'cert-home': 'certificados',
+  business: 'empresariales',
+  personal: 'personales',
+  clients: 'clientes',
+  quotes: 'cotizaciones',
+  satisfaction: 'satisfaccion',
+  letters: 'cartas',
+  tasks: 'seguimientos',
+  correos: 'correos',
+  notices: 'notificaciones',
+  brands: 'marcas',
+  users: 'usuarios',
+  settings: 'configuracion',
+};
+const PARAMETROS: Array<[keyof Params, string]> = [['country', 'pais'], ['validity', 'vigencia'], ['view', 'vista']];
+function leerDireccion(): { screen: Screen | null; params: Params } {
+  const [ruta, consulta = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
+  const screen = (Object.keys(RUTAS) as Screen[]).find(s => RUTAS[s] === ruta) ?? null;
+  const q = new URLSearchParams(consulta), params: Params = {};
+  for (const [clave, nombre] of PARAMETROS) { const v = q.get(nombre); if (v) params[clave] = v; }
+  return { screen, params };
+}
+function direccionDe(screen: Screen, params: Params) {
+  const q = new URLSearchParams();
+  for (const [clave, nombre] of PARAMETROS) { const v = params[clave]; if (v) q.set(nombre, v); }
+  const consulta = q.toString();
+  return `#/${RUTAS[screen]}${consulta ? `?${consulta}` : ''}`;
+}
+
 /** Cada rol trabaja en su propio espacio: su inicio y solo las secciones de su área */
 interface Space { name: string; key: VistaIndicadores; home: Screen; groups: Array<[string, Screen[]]> }
 const SPACES: Array<{ roles: string[]; space: Space }> = [
@@ -99,7 +135,7 @@ function preferredTheme(): ThemePreference {
 
 export function App() {
   const [user, setUser] = useState<CurrentUser | null>(null), [loading, setLoading] = useState(true);
-  const [screen, setScreen] = useState<Screen | null>(null), [params, setParams] = useState<Params>({}), [visit, setVisit] = useState(0);
+  const [screen, setScreen] = useState<Screen | null>(() => leerDireccion().screen), [params, setParams] = useState<Params>(() => leerDireccion().params), [visit, setVisit] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false), [theme, setTheme] = useState<ThemePreference>(preferredTheme);
   const [unread, setUnread] = useState(0), [tematica, setTematica] = useState<string | undefined>();
   // Los correos nuevos se cuentan para la insignia del carril, solo si hay permiso y la pestaña se ve (la publicidad no cuenta)
@@ -116,6 +152,12 @@ export function App() {
     return () => media.removeEventListener('change', apply);
   }, [theme]);
   useEffect(() => { api.me().then(setUser).catch(() => {}).finally(() => setLoading(false)); }, []);
+  // Atrás / adelante del navegador (o un enlace con «#/…»): abre la pantalla de la dirección
+  useEffect(() => {
+    const alCambiar = () => { const d = leerDireccion(); setScreen(d.screen); setParams(d.params); setVisit(n => n + 1); setMenuOpen(false); };
+    window.addEventListener('popstate', alCambiar);
+    return () => window.removeEventListener('popstate', alCambiar);
+  }, []);
   useEffect(() => {
     if (!user || user.debeCambiarContrasena) return;
     let active = true;
@@ -137,11 +179,12 @@ export function App() {
     try { if (value === 'light') localStorage.removeItem('iqc-flow-theme'); else localStorage.setItem('iqc-flow-theme', value); } catch { /* solo esta sesión */ }
   }
   async function logout() {
-    try { await api.logout(); setUser(null); setScreen(null); }
+    try { await api.logout(); setUser(null); setScreen(null); setParams({}); window.history.replaceState(null, '', window.location.pathname); }
     catch (e) { window.alert(errorText(e)); }
   }
   if (loading) return <main className="center-screen" aria-busy="true"><BrandMark alto={64} /></main>;
-  if (!user) return <Login onLogin={u => { setUser(u); setScreen(null); }} />;
+  // Al entrar se respeta la dirección (p. ej. si la sesión venció en #/cotizaciones, se vuelve ahí)
+  if (!user) return <Login onLogin={u => { setUser(u); const d = leerDireccion(); setScreen(d.screen); setParams(d.params); }} />;
   if (user.debeCambiarContrasena) return <PasswordChange user={user} onDone={setUser} />;
 
   const can = (permission?: string) => !permission || user.permisos.includes(permission);
@@ -154,6 +197,8 @@ export function App() {
   const current: Screen = screen && reachable.has(screen) ? screen : home;
   const navigate = (target: Screen, next: Params = {}) => {
     setScreen(target); setParams(next); setVisit(n => n + 1); setMenuOpen(false);
+    const direccion = direccionDe(target, next);
+    if (window.location.hash !== direccion) window.history.pushState(null, '', direccion);
     document.getElementById('contenido')?.scrollTo({ top: 0 });
   };
   const goCertificates = (target: CertificatesTarget | 'brands') => target === 'brands' ? navigate('brands')

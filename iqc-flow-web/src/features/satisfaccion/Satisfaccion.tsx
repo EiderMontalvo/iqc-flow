@@ -19,7 +19,7 @@ export function Satisfaccion({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [situacion, setSituacion] = useState(''), [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [pagina, setPagina] = useState(0), [recarga, setRecarga] = useState(0);
   const [r, setR] = useState<SurveyResults | null>(null), [lista, setLista] = useState<Page<Survey> | null>(null), [error, setError] = useState('');
   const [creando, setCreando] = useState(false), [abierta, setAbierta] = useState<{ encuesta: Survey; nueva: boolean } | null>(null);
-  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 300); return () => window.clearTimeout(t); }, [texto]);
+  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 200); return () => window.clearTimeout(t); }, [texto]);
   const alcance = useMemo(() => new URLSearchParams(Object.entries({ anio, servicio, norma }).filter(([, v]) => v)), [anio, servicio, norma]);
   useEffect(() => {
     let vigente = true;

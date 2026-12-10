@@ -260,7 +260,7 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
   useEffect(() => {
     api.schemes().then(setSchemes).catch(() => {}); api.standards().then(setStandards).catch(() => {}); api.brands().then(setBrands).catch(() => {}); api.tools().then(setTools).catch(() => {});
   }, []);
-  useEffect(() => { const timer = window.setTimeout(() => setDebounced(text.trim()), 300); return () => window.clearTimeout(timer); }, [text]);
+  useEffect(() => { const timer = window.setTimeout(() => setDebounced(text.trim()), 200); return () => window.clearTimeout(timer); }, [text]);
   const query = useMemo(() => {
     const q = new URLSearchParams();
     if (debounced) q.set('texto', debounced);

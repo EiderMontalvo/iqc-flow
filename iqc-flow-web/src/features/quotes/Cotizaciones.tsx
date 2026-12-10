@@ -18,8 +18,11 @@ export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGest
   const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [filtro, setFiltro] = useState<Filtro>('');
   const [pagina, setPagina] = useState(0), [recarga, setRecarga] = useState(0);
   const [datos, setDatos] = useState<Page<QuoteSummary> | null>(null), [cifras, setCifras] = useState<QuoteCounts | null>(null);
-  const [abierta, setAbierta] = useState<string | null>(null), [creando, setCreando] = useState(false), [error, setError] = useState('');
-  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 300); return () => window.clearTimeout(t); }, [texto]);
+  const [abierta, setAbierta] = useState<string | null>(null), [avisoAbierta, setAvisoAbierta] = useState<string>();
+  const [creando, setCreando] = useState(false), [error, setError] = useState('');
+  /** Abre un detalle; `aviso` se muestra al abrirlo (p. ej. de dónde salió la cotización nueva) */
+  const abrir = (id: string | null, aviso?: string) => { setAbierta(id); setAvisoAbierta(aviso); };
+  useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 200); return () => window.clearTimeout(t); }, [texto]);
   const consulta = useMemo(() => {
     const q = new URLSearchParams({ pagina: String(pagina), tamano: '20' });
     if (buscado) q.set('texto', buscado);
@@ -57,15 +60,15 @@ export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGest
       </div>
       <div className="table-wrap"><table>
         <thead><tr><th>Cotización</th><th>Cliente</th><th>Normas</th><th className="num">Total</th><th>Estado</th><th><span className="sr-only">Abrir</span></th></tr></thead>
-        <tbody>{datos?.contenido.map(c => <tr key={c.id} className="fila-clic" onClick={() => setAbierta(c.id)}>
+        <tbody>{datos?.contenido.map(c => <tr key={c.id} className="fila-clic" onClick={() => abrir(c.id)}>
           <td><strong className="mono">{c.numero}</strong><small>{day(c.fechaEmision)} · {SERVICIOS[c.tipoServicio]}</small></td>
           <td><strong>{c.cliente.razonSocial}</strong><small>{c.cliente.numeroDocumento || 'sin documento'}</small></td>
           <td>{c.normas.join(', ') || '—'}</td>
           <td className="num tabular">{dinero(c.total, c.moneda)}</td>
           <td><EstadoCotizacion estado={c.estado} dias={c.diasSinRespuesta} />{c.evidenciasFaltantes > 0 && <small>{faltan(c.evidenciasFaltantes)}</small>}</td>
-          <td><button className="row-link" onClick={e => { e.stopPropagation(); setAbierta(c.id); }} aria-label={`Abrir ${c.numero}`}><ChevronRight size={16} aria-hidden /></button></td>
+          <td><button className="row-link" onClick={e => { e.stopPropagation(); abrir(c.id); }} aria-label={`Abrir ${c.numero}`}><ChevronRight size={16} aria-hidden /></button></td>
         </tr>)}</tbody></table></div>
-      <div className="mobile-list">{datos?.contenido.map(c => <button className="mobile-row" key={c.id} onClick={() => setAbierta(c.id)}>
+      <div className="mobile-list">{datos?.contenido.map(c => <button className="mobile-row" key={c.id} onClick={() => abrir(c.id)}>
         <span className="mobile-row-main"><strong>{c.cliente.razonSocial}</strong><EstadoCotizacion estado={c.estado} dias={c.diasSinRespuesta} /></span>
         <span className="mobile-row-meta">{c.numero} · {dinero(c.total, c.moneda)}{c.evidenciasFaltantes > 0 && ` · ${faltan(c.evidenciasFaltantes)}`}</span></button>)}</div>
       {datos && !datos.contenido.length && <p className="empty-state">{buscado || filtro ? 'Ninguna cotización coincide con la búsqueda.' : 'Aún no hay cotizaciones. Crea la primera con «Nueva cotización».'}</p>}
@@ -73,7 +76,7 @@ export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGest
     </section>
 
     {creando && <NuevaCotizacion puedeCrearClientes={puedeCrearClientes} alCerrar={() => setCreando(false)}
-      alGuardar={q => { setCreando(false); recargar(); setAbierta(q.id); }} />}
-    {abierta && <DetalleCotizacion key={abierta} id={abierta} puedeGestionar={puedeGestionar} alCerrar={() => setAbierta(null)} alCambiar={recargar} alAbrir={setAbierta} />}
+      alGuardar={q => { setCreando(false); recargar(); abrir(q.id); }} />}
+    {abierta && <DetalleCotizacion key={abierta} id={abierta} avisoInicial={avisoAbierta} puedeGestionar={puedeGestionar} alCerrar={() => abrir(null)} alCambiar={recargar} alAbrir={abrir} />}
   </div>;
 }

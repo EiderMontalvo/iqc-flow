@@ -37,6 +37,22 @@ Cada rol entra a su propio espacio, con su inicio, solo las secciones de su áre
 - **Olvidé mi contraseña** (acceso): mientras no hay correo configurado, la solicitud (`POST /autenticacion/olvido-contrasena`, pública, limitada por IP y con la misma respuesta exista o no la cuenta) avisa en Notificaciones a quienes tienen `usuarios:gestionar`. Ellos asignan una contraseña temporal en Usuarios → Editar (`POST /usuarios/{id}/contrasena-temporal`); al ingresar, el sistema obliga a cambiarla. Cuando haya correo, se puede sumar el enlace por correo.
 - **Temática de temporada:** MASTER la elige en Configuración (parámetro `TEMATICA`): Ninguna, Automática (según el calendario de Perú: Navidad 1–26 dic, Año Nuevo 27 dic–6 ene, Fiestas Patrias 15–31 jul, Día de la Madre y del Padre la semana de su domingo) o una fija. Fechas: Año Nuevo, San Valentín (7–14 feb), Día de la Mujer (1–8 mar), Día de la Madre, Día del Padre, Fiestas Patrias (con la bandera del Perú, `app/tematica/iconosPropios.tsx`), Primavera (20–23 set), Halloween (24–31 oct) y Navidad. Para agregar una: su clave en `TEMATICA` (API), su entrada en `TEMATICAS` y, si es automática, su rango en `tematicaDeFecha`. Pone el papel en blanco con íconos de la fecha detrás del contenido (`app/tematica/`) y un saludo en la cabecera, para todos.
 
+## Rendimiento y navegación (10/12/2026)
+
+El servidor está en Alemania y los usuarios en Perú y LATAM: cada llamada cuesta ~200 ms de ida y vuelta, aunque la API
+responda en ~15 ms. Por eso:
+- **Caché de lecturas** (`lib/api.ts`, `request`): un GET repetido en 60 s se responde de memoria; dos GET iguales a la vez
+  comparten la llamada; si la respuesta no cambió se devuelve el mismo objeto, para que React no vuelva a pintar. Cualquier
+  POST, PUT, PATCH o DELETE que termina bien vacía la caché (`vaciarCache`). No se guardan la sesión, el contador de
+  notificaciones ni los correos. Los datos de la caché son compartidos: no se modifican en el sitio.
+- **Dirección por pantalla** (`app/App.tsx`, `RUTAS`): `#/cotizaciones`, `#/empresariales?pais=PE&vigencia=POR_VENCER`. Recargar
+  mantiene la pantalla y atrás / adelante del navegador la recorren. Va con «#» porque el hosting sirve archivos estáticos.
+- **Búsquedas:** espera de 200 ms en las listas; el buscador de clientes de los formularios espera 150 ms, filtra al instante lo
+  que ya encontró mientras llega la respuesta y dice «Buscando…» en lugar de «Sin coincidencias».
+- **Apache** (`/etc/apache2/conf.d/userdata/ssl/2_4/{iqc,iqclatam}/<dominio>/rendimiento.conf`, panel y los dos portales):
+  compresión de HTML, CSS, JS y JSON (también la API) y caché de un año, `immutable`, para `/assets/`, que lleva huella en el
+  nombre. El JS del panel pasó de 625 KB a ~183 KB por la red.
+
 ## Certificados: espacio de trabajo con el PDF
 
 Registrar, corregir y ver un certificado abre un cajón dividido: los datos a la izquierda y el PDF a la derecha (`components/pdf/VistaPdf.tsx`, `Drawer` con `vista`). El PDF se ve antes de guardar, se puede arrastrar al visor (en modo Automatizado se lee al soltarlo) y, con varias normas, cada una tiene su pestaña. En el detalle se ven la versión vigente, las anteriores y la nueva antes de subirla. Los documentos de la API se muestran desde una copia local (`api.documentBlob`) porque la API responde con `X-Frame-Options: DENY`. En celulares Android el navegador no muestra PDF dentro de la página: queda el botón para abrirlo en otra pestaña.
@@ -44,12 +60,13 @@ Registrar, corregir y ver un certificado abre un cajón dividido: los datos a la
 ## Cotizaciones
 
 Primer paso del proceso comercial (`docs/analisis/PROCESO COMERCIAL.xlsx`): pantalla `features/quotes/` (permiso `cotizaciones:leer`; crear y cambiar con `cotizaciones:gestionar`, que tienen Comercial, Administrador y MASTER; Administración y logística la consulta).
-- **Flujo:** borrador → enviada (fecha y destinatarios) → aceptada o rechazada (con motivo); también anular o duplicar. Solo se edita el borrador; para corregir una enviada se duplica.
+- **Flujo:** borrador → enviada (fecha y destinatarios) → aceptada o rechazada (con motivo); también anular. Solo se edita el borrador. Una enviada se **corrige** (borrador con número nuevo y la original anulada como «Reemplazada por COT-…») y una cerrada se **cotiza de nuevo** sin tocarla (ADR-062).
 - **Número correlativo** `COT-AAAA-0001` por organización y año (tabla `correlativos`, reutilizable para contratos y cartas).
 - **Montos:** una línea por norma (o servicio) con días auditor y monto sin impuesto; con tarifa por día el monto se propone solo (días × tarifa) y se puede cambiar. Moneda e impuesto del país del cliente (catálogo de países: PEN e IGV 18 % en Perú).
 - **Alerta sin respuesta:** si una enviada no tiene respuesta en N días (Configuración → Comercial; 7 por defecto) se crea una tarea «Recordatorio de cotización» a su responsable, una sola vez; si el cliente responde o se anula, la tarea se cierra sola.
 - **Cifras de la pantalla:** borradores, enviadas sin respuesta, aceptadas del mes y conversión (aceptadas sobre respondidas, 12 meses).
 - **Evidencias** (`Evidencias.tsx`, `CampoArchivo.tsx`, `evidencias.ts`; ADR-060): los documentos e imágenes que respaldan la cotización en una auditoría a IQC. La solicitud analizada se guarda sola al crear; «Marcar como enviada» y «Registrar respuesta» ofrecen adjuntar la suya, y se agregan en cualquier estado. Avisa de lo que falta sin bloquear. Se retiran con motivo, no se borran. Si el paso se guarda y su evidencia no, la pantalla lo dice.
+- **Detalle** (`DetalleCotizacion.tsx`): cajón con tres pestañas (`ResumenCotizacion`, `Evidencias`, `HistorialCotizacion`) y las acciones fijas al pie; editar y cada paso (`PasoCotizacion`: enviar, responder, anular, corregir) ocupan el cuerpo del cajón. Las pestañas son el componente compartido `components/PestanasCajon.tsx` y el `Drawer` las recibe en `pestanas` y el pie en `pie`.
 - **Varios roles:** quien tiene Comercial y Administración ve un solo espacio que une las secciones de ambos.
 - **Partir de la solicitud del cliente** (`NuevaCotizacion.tsx`, `PanelSolicitud.tsx`): se suelta el correo guardado (.eml de Gmail «Descargar mensaje» u Outlook web; .msg de Outlook), un PDF, un Word (.docx) o texto, o se pega el correo. Del correo se leen remitente, fecha, asunto, cuerpo y el texto de los adjuntos PDF/Word/correo; en un reenvío, el contacto es el remitente original (el último «De:»), no quien reenvió. La API devuelve el texto leído (`texto`) y el panel lo muestra a la derecha cuando no es PDF. Con todo eso, y `POST /api/v1/cotizaciones/analisis-solicitud` devuelve una propuesta: empresa (RUC + SUNAT, y si ya es cliente), contacto, tipo de servicio, normas del catálogo, sedes, trabajadores, puntos clave y lo que falta pedir al cliente (con botón Copiar). El formulario se abre ya completado y a la derecha queda la solicitud original para comparar. Si la empresa no es cliente, «Registrar como prospecto y usarla». Nada se guarda hasta pulsar «Crear cotización».
 - **IA:** sin clave funciona con reglas (expresiones regulares + SUNAT). Con `ANTHROPIC_API_KEY` en `/etc/iqc-flow/api.env` y la opción `IA_HABILITADA` activa para esa persona (Configuración → Funciones / Por persona), la API pide además a Claude (`claude-opus-5-5`, salida estructurada) un resumen y los puntos clave. El texto de la solicitud se envía a Anthropic.

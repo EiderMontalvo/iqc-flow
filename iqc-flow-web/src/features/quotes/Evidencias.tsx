@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Plus, TriangleAlert } from 'lucide-react';
 import { api, type EvidenceType, type QuoteEvidence, type QuoteEvidences } from '../../lib/api';
 import { errorText, kb, stamp } from '../../lib/format';
@@ -9,8 +9,11 @@ import { ORDEN_EVIDENCIA, TIPOS_EVIDENCIA, textoFaltantes, vigentes } from './ev
 /**
  * Evidencias de una cotización, para las auditorías que recibe IQC: se agregan en cualquier estado, avisan de lo que falta sin bloquear
  * y no se borran (se retiran con motivo y siguen a la vista). `recarga` cambia cuando un paso de la cotización movió algo.
+ * Vive en su pestaña del detalle: `alCargar` le pasa al cajón cuántas hay y qué falta, para rotular la pestaña.
  */
-export function Evidencias({ cotizacionId, puedeGestionar, recarga, alCambiar }: { cotizacionId: string; puedeGestionar: boolean; recarga: number; alCambiar: () => void }) {
+export function Evidencias({ cotizacionId, puedeGestionar, recarga, alCambiar, alCargar }: {
+  cotizacionId: string; puedeGestionar: boolean; recarga: number; alCambiar: () => void; alCargar?: (d: QuoteEvidences) => void;
+}) {
   const [datos, setDatos] = useState<QuoteEvidences | null>(null), [error, setError] = useState('');
   const [agregando, setAgregando] = useState(false), [verRetiradas, setVerRetiradas] = useState(false);
   useEffect(() => {
@@ -18,11 +21,14 @@ export function Evidencias({ cotizacionId, puedeGestionar, recarga, alCambiar }:
     api.quoteEvidences(cotizacionId).then(d => { if (vigente) { setDatos(d); setError(''); } }).catch(e => { if (vigente) setError(errorText(e)); });
     return () => { vigente = false; };
   }, [cotizacionId, recarga]);
+  const avisar = useRef(alCargar);
+  avisar.current = alCargar;
+  useEffect(() => { if (datos) avisar.current?.(datos); }, [datos]);
   const actualizar = (d: QuoteEvidences) => { setDatos(d); alCambiar(); };
   const activas = datos ? vigentes(datos.evidencias) : [], retiradas = datos ? datos.evidencias.filter(e => e.retiradaEn) : [];
 
   return <section className="ficha-seccion evidencias" aria-label="Evidencias">
-    <div className="evidencias-cabecera"><h3>Evidencias</h3>
+    <div className="evidencias-cabecera"><p>{!datos ? 'Cargando evidencias…' : activas.length === 1 ? '1 evidencia guardada' : `${activas.length} evidencias guardadas`}</p>
       {activas.length > 0 && <a className="text-button" href={api.quoteEvidencesZipUrl(cotizacionId)} download><Download size={16} aria-hidden /> Descargar todas</a>}</div>
     {error && <p className="form-error" role="alert">{error}</p>}
     {datos && datos.faltantes.length > 0 && <p className="evidencias-faltan"><TriangleAlert size={16} aria-hidden /><span>Falta para auditoría: {textoFaltantes(datos.faltantes)}.</span></p>}

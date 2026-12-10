@@ -254,7 +254,38 @@ async function csrfToken(): Promise<string> {
   if (!csrf.ok) throw new ApiError('No se pudo preparar la solicitud. Intenta de nuevo.', csrf.status);
   return ((await csrf.json()) as { token: string }).token;
 }
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+/**
+ * Caché de lecturas (10/12/2026). El servidor está en Alemania y cada llamada cuesta ~200 ms de ida y vuelta desde Perú:
+ * - Un GET repetido dentro de `VIGENCIA_MS` se responde de memoria (volver a una pantalla, repetir una búsqueda, paginar atrás).
+ * - Dos GET iguales a la vez comparten la misma llamada.
+ * - Si la respuesta nueva es igual a la guardada, se devuelve el mismo objeto: React no vuelve a pintar lo que no cambió.
+ * - Cualquier cambio que se haga (POST, PUT, PATCH, DELETE que termina bien) vacía la caché, para no mostrar datos viejos.
+ * No se guardan la sesión, el contador de notificaciones ni los correos, que se renuevan solos y tienen su propia memoria.
+ * Quien use estos datos no debe modificarlos en el sitio: son compartidos entre pantallas.
+ */
+const VIGENCIA_MS = 60_000;
+const SIN_CACHE = [/^\/autenticacion\//, /^\/notificaciones\/contador/, /^\/correos\//];
+const guardadas = new Map<string, { en: number; texto: string; datos: unknown }>();
+const enCurso = new Map<string, Promise<unknown>>();
+/** Sube con cada vaciado: una lectura que salió antes de un cambio no se guarda al volver */
+let generacion = 0;
+/** Olvida todo lo leído; también al cerrar o iniciar sesión, que son POST */
+export function vaciarCache() { guardadas.clear(); enCurso.clear(); generacion++; }
+
+function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const lectura = (options.method ?? 'GET') === 'GET' && !SIN_CACHE.some(r => r.test(path));
+  if (!lectura) return pedir<T>(path, options, false);
+  const guardada = guardadas.get(path);
+  if (guardada && Date.now() - guardada.en < VIGENCIA_MS) return Promise.resolve(guardada.datos as T);
+  const pendiente = enCurso.get(path);
+  if (pendiente) return pendiente as Promise<T>;
+  const llamada: Promise<T> = pedir<T>(path, options, true).finally(() => { if (enCurso.get(path) === llamada) enCurso.delete(path); });
+  enCurso.set(path, llamada);
+  return llamada;
+}
+
+async function pedir<T>(path: string, options: RequestInit, guardar: boolean): Promise<T> {
+  const turno = generacion;
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof URLSearchParams) && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (options.method && options.method !== 'GET') headers.set('X-XSRF-TOKEN', await csrfToken());
@@ -265,9 +296,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const problem = await response.json().catch(() => ({})) as { detail?: string; title?: string };
     throw new ApiError(problem.detail || problem.title || `La solicitud falló (${response.status}).`, response.status);
   }
+  const cambio = !!options.method && options.method !== 'GET';
+  if (cambio) vaciarCache();
   // Sin contenido (204, o 202 sin cuerpo): no hay JSON que leer
   if (response.status === 204 || response.headers.get('content-length') === '0' || !response.headers.get('content-type')?.includes('json')) return undefined as T;
-  return response.json() as Promise<T>;
+  if (!guardar) return response.json() as Promise<T>;
+  const texto = await response.text(), anterior = guardadas.get(path);
+  const datos = anterior && anterior.texto === texto ? anterior.datos : JSON.parse(texto);
+  if (turno === generacion) guardadas.set(path, { en: Date.now(), texto, datos });
+  return datos as T;
 }
 /** El cuerpo de un envío: JSON solo, o JSON (`datos`) y archivos juntos */
 function conArchivos(data: object, archivos: File[]) {
@@ -436,7 +473,10 @@ export const api = {
   sendQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}/envio`, { method: 'POST', body: JSON.stringify(data) }),
   answerQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}/respuesta`, { method: 'POST', body: JSON.stringify(data) }),
   voidQuote: (id: string, data: object) => request<Quote>(`/cotizaciones/${id}/anulacion`, { method: 'POST', body: JSON.stringify(data) }),
+  /** «Cotizar de nuevo»: borrador nuevo a partir de una aceptada, rechazada o anulada; la original no cambia */
   duplicateQuote: (id: string) => request<Quote>(`/cotizaciones/${id}/duplicado`, { method: 'POST' }),
+  /** «Corregir» una enviada: borrador nuevo y la original anulada como «Reemplazada por COT-…» (ADR-062) */
+  correctQuote: (id: string, version: number) => request<Quote>(`/cotizaciones/${id}/correccion`, { method: 'POST', body: JSON.stringify({ version }) }),
   documentUrl: (id: string) => `${BASE}/documentos/${id}/contenido`,
   /** El documento como Blob, con la sesión: la API no se deja mostrar en marcos (X-Frame-Options), su copia local sí */
   documentBlob: async (id: string) => {

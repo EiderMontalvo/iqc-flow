@@ -366,8 +366,12 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .cot-totales dd { margin: 0; color: var(--texto); }
 .cot-totales .total { padding-top: 6px; border-top: 1px solid var(--borde-suave); font-size: var(--tam-md); }
 .cot-totales .total dt, .cot-totales .total dd { color: var(--texto); font-weight: 700; }
+/* Montos en el detalle: tabla con contorno propio; se mantiene también en móvil (pocas columnas) */
+.table-wrap.cot-montos { display: block; border: 1px solid var(--borde); border-radius: var(--radio); overflow-x: auto; }
 .cot-tabla th.num, .cot-tabla td.num { text-align: right; }
-.cot-tabla tfoot td { color: var(--texto-2); border-top: 1px solid var(--borde-suave); }
+.cot-tabla td:first-child { color: var(--texto); }
+.cot-tabla tfoot td { color: var(--texto-2); border-top: 1px solid var(--borde); border-bottom: 0; background: var(--superficie-2); }
+.cot-tabla tfoot tr:first-child td { border-top-color: var(--borde-fuerte); }
 .cot-tabla tfoot tr.total td { color: var(--texto); font-weight: 700; font-size: var(--tam-md); }
 .cot-historial { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e2); }
 .cot-historial li { display: grid; gap: 2px; padding-left: var(--e4); border-left: 2px solid var(--borde); }
@@ -385,7 +389,7 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 
 /* Evidencias de la cotización: filas con filete, sin tarjetas */
 .evidencias-cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); }
-.evidencias-cabecera h3 { font-size: var(--tam-sm); }
+.evidencias-cabecera p { color: var(--texto-2); font-size: var(--tam-sm); }
 .evidencias-faltan { display: flex; align-items: flex-start; gap: var(--e2); color: var(--alerta); font-size: var(--tam-sm); }
 .evidencias-faltan svg { flex: none; margin-top: 2px; }
 .evidencias-lista { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde-suave); }
@@ -515,3 +519,15 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .carta-eliminar { justify-content: flex-start; padding-top: var(--e4); border-top: 1px solid var(--borde); }
 .celda-recortada { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texto-2); font-size: var(--tam-xs); }
 .texto-tenue { color: var(--texto-3); }
+
+/* Detalle de cotización en pestañas (10/12/2026): el paso activo ocupa el cuerpo con una línea de contexto */
+.paso-cotizacion > div:first-child h3 { font-size: var(--tam-lg); font-weight: 650; text-transform: none; letter-spacing: normal; color: var(--texto); }
+.paso-contexto { margin-top: 2px; color: var(--texto-2); font-size: var(--tam-sm); }
+.dialog-cuerpo > [role="tabpanel"]:focus-visible { outline: 2px solid var(--accion); outline-offset: var(--e2); border-radius: var(--radio-sm); }
+@media (max-width: 760px) {
+  /* Montos en móvil: celdas más ceñidas para que quepan las tres columnas sin desplazar */
+  .cot-tabla th, .cot-tabla td { padding: var(--e2) var(--e3); }
+  .cot-tabla th { white-space: normal; }
+  .cot-tabla td.num { white-space: nowrap; }
+}
+.paso-texto { max-width: 72ch; color: var(--texto-suave); font-size: var(--tam-md); line-height: 1.6; }
