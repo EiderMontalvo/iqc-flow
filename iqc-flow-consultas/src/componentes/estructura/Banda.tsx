@@ -25,7 +25,7 @@ export function Banda({ titulo, texto, modo, children }: Props) {
         <a href={RAIZ} className="marca" aria-label={`${MARCA.nombre}, nueva consulta`}>
           <img src={`${RAIZ}logo-iqc-horizontal.png`} alt="IQC Integrated Quality Certifications" width={128} height={64} fetchPriority="high" />
         </a>
-        <a className="sitio" href={MARCA.web} rel="noreferrer">{MARCA.dominio} <ArrowUpRight size={16} aria-hidden /></a>
+        {MARCA.sitio && <a className="sitio" href={MARCA.sitio.web} rel="noreferrer">{MARCA.sitio.dominio} <ArrowUpRight size={16} aria-hidden /></a>}
       </div>
       {/* data-enter: título, bajada y formulario entran en secuencia al cargar (estilos/base.css) */}
       <div className="cuerpo" data-enter={modo === 'inicio' ? '' : undefined}>

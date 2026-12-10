@@ -16,11 +16,12 @@ export const API = `${BASE_PUBLICA}/consultas/${PORTAL}`;
 /** Raíz donde se publica el portal: «/» en producción; una subcarpeta cuando se publica dentro de otro sitio */
 export const RAIZ = import.meta.env.BASE_URL;
 
-export interface Marca { nombre: string; region: string; web: string; dominio: string }
+/** `sitio`: enlace a la web corporativa en la cabecera. LATAM no lo lleva: iqc-latam.com no cubre todos los países que valida el portal */
+export interface Marca { nombre: string; region: string; sitio?: { web: string; dominio: string } }
 
 export const MARCA: Marca = PORTAL === 'LATAM'
-  ? { nombre: 'IQC LATAM', region: 'Ecuador · Colombia · Panamá', web: 'https://iqc-latam.com', dominio: 'iqc-latam.com' }
-  : { nombre: 'IQC Perú', region: 'Perú', web: 'https://iqcperu.com', dominio: 'iqcperu.com' };
+  ? { nombre: 'IQC LATAM', region: 'Ecuador · Colombia · Panamá' }
+  : { nombre: 'IQC Perú', region: 'Perú', sitio: { web: 'https://iqcperu.com', dominio: 'iqcperu.com' } };
 
 /** Únicos destinos a los que puede reenviar un QR antiguo (ver `lib/seguridad.ts`) */
 export const PORTALES_OFICIALES = ['consultas.iqcperu.com', 'consultas.iqc-latam.com'] as const;
