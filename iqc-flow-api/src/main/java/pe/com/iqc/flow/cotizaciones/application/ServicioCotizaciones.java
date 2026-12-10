@@ -41,6 +41,7 @@ import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ItemRespuesta;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.Referencia;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ResumenCotizaciones;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudAnulacion;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCorreccion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEnvio;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespuesta;
@@ -182,12 +183,47 @@ public class ServicioCotizaciones {
     return detalle(c);
   }
 
-  /**copia editable (nuevo número) de cualquier cotización: para corregir una enviada o cotizar de nuevo*/
+  /**
+   * «Cotizar de nuevo»: borrador con número nuevo a partir de una cotización ya cerrada (aceptada, rechazada o anulada), p. ej.
+   * la recertificación del mismo cliente. La original no cambia. Un borrador se edita y una enviada se corrige (ADR-062)
+   */
   @Transactional
   @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
   public CotizacionDetalle duplicar(UUID id) {
     Cotizacion o = cargar(id);
-    UsuarioAutenticado actor = actorActual.requerido();
+    if (o.getEstado() == EstadoCotizacion.BORRADOR) {
+      throw new ReglaNegocioException("COTIZACION_EN_BORRADOR", "Un borrador no se copia: edítalo.");
+    }
+    if (o.getEstado() == EstadoCotizacion.ENVIADA) {
+      throw new ReglaNegocioException("COTIZACION_ENVIADA", "Una cotización enviada se corrige con «Corregir», que anula la original.");
+    }
+    return detalle(copiar(o, actorActual.requerido()));
+  }
+
+  /**
+   * «Corregir» una cotización enviada (ADR-062): en una sola transacción crea el borrador corregible con número nuevo y anula
+   * la original con el motivo «Reemplazada por COT-…», con lo que su recordatorio se cancela y deja de contar como sin respuesta
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
+  public CotizacionDetalle corregir(UUID id, SolicitudCorreccion s) {
+    Cotizacion o = cargar(id);
+    version(o, s.version());
+    if (o.getEstado() != EstadoCotizacion.ENVIADA) {
+      throw new ReglaNegocioException("COTIZACION_NO_CORREGIBLE", "Solo se corrige una cotización enviada; un borrador se edita.");
+    }
+    Cotizacion c = copiar(o, actorActual.requerido());
+    String motivo = "Reemplazada por " + c.getNumero();
+    o.anular(motivo, LocalDate.now(reloj));
+    cotizaciones.saveAndFlush(o);
+    tareas.cancelarTareaAutomatica(o.getOrganizacionId(), claveRecordatorio(o.getId()), "Cotización reemplazada por " + c.getNumero());
+    bitacora.registrar(EntradaBitacora.accion("COTIZACION_CORREGIDA").entidad(ENTIDAD, o.getId()).motivo(motivo)
+        .estadoNuevo(Map.of("reemplazo", c.getNumero())));
+    return detalle(c);
+  }
+
+  /**borrador con número nuevo y los mismos datos; se lleva la solicitud del cliente como evidencia*/
+  private Cotizacion copiar(Cotizacion o, UsuarioAutenticado actor) {
     LocalDate hoy = LocalDate.now(reloj);
     Cotizacion c = new Cotizacion(actor.organizacionId(), correlativos.siguienteCodigo(actor.organizacionId(), "COT", hoy.getYear()), actor.id(), hoy);
     c.actualizar(o.getClienteId(), o.getContactoNombre(), o.getContactoCorreo(), o.getEsquemaCodigo(), o.getTipoServicio(),
@@ -198,7 +234,7 @@ public class ServicioCotizaciones {
     cotizaciones.saveAndFlush(c);
     bitacora.registrar(EntradaBitacora.accion("COTIZACION_DUPLICADA").entidad(ENTIDAD, c.getId()).estadoNuevo(Map.of("origen", o.getNumero())));
     evidencias.copiarSolicitud(o, c);
-    return detalle(c);
+    return c;
   }
 
   @Transactional

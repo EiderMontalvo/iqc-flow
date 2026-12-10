@@ -45,6 +45,10 @@ public final class DtosCotizaciones {
   public record SolicitudAnulacion(@NotBlank @Size(max = 1000) String motivo, long version) {
   }
 
+  /**corregir una enviada: solo la versión de la original, para no reemplazar algo que otra persona acaba de cambiar*/
+  public record SolicitudCorreccion(long version) {
+  }
+
   public record SolicitudRetiro(@NotBlank @Size(max = 500) String motivo) {
   }
 

@@ -89,9 +89,16 @@ X-XSRF-TOKEN: {{sesion.response.body.$.token}}
 
 { "aceptada": true, "fecha": "2026-11-25", "version": 1 }
 
-### 10. Duplicar (borrador nuevo con otro número)
+### 10. Cotizar de nuevo (solo aceptada, rechazada o anulada; la original no cambia)
 POST {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/duplicado
 X-XSRF-TOKEN: {{sesion.response.body.$.token}}
+
+### 10b. Corregir una enviada (borrador nuevo; la original queda anulada como reemplazada)
+POST {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/correccion
+Content-Type: application/json
+X-XSRF-TOKEN: {{sesion.response.body.$.token}}
+
+{ "version": 1 }
 
 ### 11. Agregar una evidencia (tipo: SOLICITUD, CALCULO_DIAS, PROPUESTA, RESPUESTA, CONTRATO, OTRO)
 POST {{api}}/cotizaciones/{{cotizacion.response.body.$.id}}/evidencias

@@ -192,3 +192,8 @@
   - **Permisos** `encuestas:leer` y `encuestas:gestionar` para Administrador, Comercial y Administración. Quien audita no las ve, porque el cliente opina sobre el equipo auditor.
   - **Plazo** de 45 días (`iqc.encuestas.dias-para-responder`), que se renueva en cada envío.
   - **Despliegue:** API, luego los portales y al final el panel, para que ningún enlace enviado llegue a un portal que no lo entiende.
+- ADR-062: «Corregir» y «Cotizar de nuevo» en lugar de «Duplicar» (10/12/2026). El usuario sentía innecesario el botón «Duplicar»: en un borrador no servía (se edita) y su nombre no decía para qué era. Además, corregir una enviada duplicándola dejaba la original «Enviada», con su recordatorio y contando como sin respuesta.
+  - **Corregir** (`POST /cotizaciones/{id}/correccion`, con `version`): solo una enviada. En una transacción crea el borrador con número nuevo y los mismos datos, y anula la original con el motivo «Reemplazada por COT-…»; se cancela su recordatorio y queda `COTIZACION_CORREGIDA` en la bitácora. La enviada sigue sin editarse: queda lo que recibió el cliente.
+  - **Cotizar de nuevo** (`POST /cotizaciones/{id}/duplicado`): solo aceptadas, rechazadas o anuladas (p. ej. la recertificación). La original no cambia. Un borrador responde 422 («edítalo») y una enviada también («usa Corregir»).
+  - Ambas se llevan la solicitud del cliente como evidencia (ADR-060). No hay migración: el vínculo queda en el motivo de la original y en la bitácora (`origen` y `reemplazo`).
+  - **Despliegue:** API antes que el panel; el panel anterior seguía ofreciendo «Duplicar» en borradores y enviadas, que ahora responde 422.

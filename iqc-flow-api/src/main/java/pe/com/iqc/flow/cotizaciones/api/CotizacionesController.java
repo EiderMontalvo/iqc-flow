@@ -34,6 +34,7 @@ import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.CotizacionResum
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.EvidenciasCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ResumenCotizaciones;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudAnulacion;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCorreccion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEnvio;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespuesta;
@@ -156,6 +157,11 @@ public class CotizacionesController {
 
   @PostMapping("/{id}/duplicado")
   @ResponseStatus(HttpStatus.CREATED)
-  @Operation(summary = "Copia editable con número nuevo")
+  @Operation(summary = "Cotizar de nuevo: borrador con número nuevo a partir de una aceptada, rechazada o anulada")
   public CotizacionDetalle duplicar(@PathVariable UUID id) { return servicio.duplicar(id); }
+
+  @PostMapping("/{id}/correccion")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Operation(summary = "Corregir una enviada: borrador con número nuevo y la original anulada como reemplazada")
+  public CotizacionDetalle corregir(@PathVariable UUID id, @Valid @RequestBody SolicitudCorreccion s) { return servicio.corregir(id, s); }
 }

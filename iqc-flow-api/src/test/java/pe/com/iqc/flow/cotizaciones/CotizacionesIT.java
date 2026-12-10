@@ -124,13 +124,49 @@ class CotizacionesIT extends PruebaIntegracion {
     assertThat((List<?>) JsonPath.read(lista, "$.evidencias[*].tipoContenido")).isEqualTo(List.of("application/pdf", "text/plain"));
     assertThat((List<?>) JsonPath.read(lista, "$.faltantes")).isEmpty();
 
-    // La copia responde a la misma solicitud
-    String copia = JsonPath.read(enviar(post("/api/v1/cotizaciones/" + id + "/duplicado"), comercial, "", 201), "$.id");
+    // Un borrador no se copia (se edita); la corrección de la enviada responde a la misma solicitud
+    enviar(post("/api/v1/cotizaciones/" + id + "/duplicado"), comercial, "", 422);
+    enviar(post("/api/v1/cotizaciones/" + id + "/envio"), comercial, "{\"fecha\": \"" + LocalDate.now() + "\", \"version\": 0}", 200);
+    String copia = JsonPath.read(enviar(post("/api/v1/cotizaciones/" + id + "/correccion"), comercial, "{\"version\": 1}", 201), "$.id");
     assertThat((List<?>) JsonPath.read(enviar(get("/api/v1/cotizaciones/" + copia + "/evidencias"), comercial, "", 200), "$.evidencias")).hasSize(2);
 
     mvc.perform(multipart("/api/v1/cotizaciones").file(datos).file(new MockMultipartFile("archivo", "programa.pdf", "application/pdf", new byte[] {'M', 'Z', 0, 1})).session(comercial).with(csrf()))
         .andExpect(status().isUnprocessableContent());
     assertThat(jdbc.queryForObject("SELECT count(*) FROM cotizaciones", Long.class)).isEqualTo(2);
+  }
+
+  @Test
+  void corregirUnaEnviadaLaReemplazaYCotizarDeNuevoSoloParteDeUnaCerrada() throws Exception {
+    int anio = LocalDate.now().getYear();
+    String id = JsonPath.read(enviar(post("/api/v1/cotizaciones"), comercial, cuerpo("5400", null), 201), "$.id"), base = "/api/v1/cotizaciones/" + id;
+    // Un borrador se edita: ni se corrige ni se copia
+    enviar(post(base + "/correccion"), comercial, "{\"version\": 0}", 422);
+    // Enviada hace 10 días, con su recordatorio de seguimiento
+    enviar(post(base + "/envio"), comercial, "{\"fecha\": \"" + LocalDate.now().minusDays(10) + "\", \"destinatarios\": \"gerencia@andina.pe\", \"version\": 0}", 200);
+    assertThat(detector.revisar()).isEqualTo(1);
+    enviar(post(base + "/duplicado"), comercial, "", 422);
+    // Con una versión vieja no se reemplaza (otra persona la cambió)
+    enviar(post(base + "/correccion"), comercial, "{\"version\": 0}", 409);
+
+    // Corregir: borrador con los mismos montos y la original anulada como reemplazada, sin recordatorio ni «sin respuesta»
+    String corregida = enviar(post(base + "/correccion"), comercial, "{\"version\": 2}", 201);
+    assertThat((String) JsonPath.read(corregida, "$.numero")).isEqualTo("COT-" + anio + "-0002");
+    assertThat((String) JsonPath.read(corregida, "$.estado")).isEqualTo("BORRADOR");
+    assertThat(JsonPath.<Double>read(corregida, "$.total")).isEqualTo(10620.0);
+    String original = enviar(get(base), comercial, "", 200);
+    assertThat((String) JsonPath.read(original, "$.estado")).isEqualTo("ANULADA");
+    assertThat((String) JsonPath.read(original, "$.motivoRespuesta")).isEqualTo("Reemplazada por COT-" + anio + "-0002");
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM tareas_seguimiento WHERE sujeto_tipo = 'COTIZACION' AND estado = 'CANCELADA'", Long.class)).isEqualTo(1);
+    mvc.perform(get("/api/v1/cotizaciones/resumen").session(comercial))
+        .andExpect(jsonPath("$.enviadasSinRespuesta").value(0)).andExpect(jsonPath("$.borradores").value(1));
+    assertThat(contarBitacora("COTIZACION_CORREGIDA", "EXITO")).isEqualTo(1);
+    // Ya anulada no se vuelve a corregir; sí se cotiza de nuevo, sin tocarla
+    enviar(post(base + "/correccion"), comercial, "{\"version\": 3}", 422);
+    String nueva = enviar(post(base + "/duplicado"), comercial, "", 201);
+    assertThat((String) JsonPath.read(nueva, "$.numero")).isEqualTo("COT-" + anio + "-0003");
+    assertThat((String) JsonPath.read(enviar(get(base), comercial, "", 200), "$.estado")).isEqualTo("ANULADA");
+    // Operaciones no corrige
+    enviar(post("/api/v1/cotizaciones/" + JsonPath.read(corregida, "$.id") + "/correccion"), operaciones, "{\"version\": 0}", 403);
   }
 
   @Test

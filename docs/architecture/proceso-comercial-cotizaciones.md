@@ -41,8 +41,8 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
 ### 1.1 Qué hace
 
 - **Flujo de estados:** `BORRADOR` → `ENVIADA` (con fecha y destinatarios) → `ACEPTADA` o `RECHAZADA` (con motivo).
-  - Se puede **anular** con motivo o **duplicar**.
-  - Solo se edita el borrador. Para corregir una cotización ya enviada, se duplica.
+  - Se puede **anular** con motivo.
+  - Solo se edita el borrador. Una enviada se **corrige**: se crea un borrador con número nuevo y la original queda anulada como «Reemplazada por COT-…». Una aceptada, rechazada o anulada se puede **cotizar de nuevo**, sin tocarla (ADR-062).
 - **Número correlativo** `COT-AAAA-0001` por organización y año.
   - Lo genera la tabla `correlativos` con un `INSERT … ON CONFLICT … RETURNING` atómico (`Correlativos.siguienteCodigo`).
   - La misma tabla servirá para contratos (`CON`) y cartas.
@@ -92,7 +92,8 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
 | `POST /{id}/envio` | `cotizaciones:gestionar` | Marca como enviada (fecha, destinatarios) |
 | `POST /{id}/respuesta` | `cotizaciones:gestionar` | Aceptada o rechazada (con motivo) |
 | `POST /{id}/anulacion` | `cotizaciones:gestionar` | Anula con motivo |
-| `POST /{id}/duplicado` | `cotizaciones:gestionar` | Copia como borrador nuevo, con la solicitud |
+| `POST /{id}/correccion` (`version`) | `cotizaciones:gestionar` | Corrige una enviada: borrador nuevo, con la solicitud, y la original anulada como reemplazada |
+| `POST /{id}/duplicado` | `cotizaciones:gestionar` | Cotizar de nuevo a partir de una aceptada, rechazada o anulada; la original no cambia |
 | `GET /{id}/evidencias` | `cotizaciones:leer` | Evidencias, también las retiradas, y las que faltan |
 | `GET /{id}/evidencias/{eid}/contenido`, `GET /{id}/evidencias/zip` | `cotizaciones:leer` | Descarga una, o todas las vigentes |
 | `POST /{id}/evidencias` (multipart: `tipo`, `archivo`, `descripcion`; 15 MB) | `cotizaciones:gestionar` | Agrega una, en cualquier estado |
