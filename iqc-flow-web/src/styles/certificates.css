@@ -57,7 +57,7 @@
 .cycle.detailed .cycle-track { height: 10px; }
 .cycle-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--e3); font-size: var(--tam-sm); color: var(--texto-suave); }
 .cycle-legend span { display: grid; gap: 1px; }
-.cycle-legend b { font-size: var(--tam-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--texto-2); }
+.cycle-legend b { font-size: var(--tam-xs); font-weight: var(--peso-fuerte); color: var(--texto-3); }
 
 .cert-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) 216px; gap: var(--e5); align-items: start; }
 .cert-detail-layout > div { display: grid; gap: var(--e5); }
@@ -93,7 +93,7 @@
 .tarjeta-tipo { display: grid; align-content: start; gap: var(--e3); padding: var(--e5); background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-lg); }
 .tarjeta-tipo header { display: flex; align-items: center; gap: var(--e3); }
 .tarjeta-tipo header h2 { flex: 1; font-size: var(--tam-md); }
-.tarjeta-tipo-icono { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radio); background: var(--accion-suave); color: var(--accion); flex: none; }
+.tarjeta-tipo-icono { display: inline-flex; color: var(--accion); flex: none; }
 .tarjeta-tipo-cifra { color: var(--texto-2); font-size: var(--tam-md); }
 .tarjeta-tipo-cifra strong { margin-right: 6px; color: var(--texto); font-size: 2.25rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
 .tarjeta-tipo-datos { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: auto; padding-top: var(--e3); border-top: 1px solid var(--borde-suave); }
@@ -169,7 +169,6 @@ p.pdf-adjunto { cursor: default; }
 .ficha-datos dt { color: var(--texto-2); font-size: var(--tam-xs); font-weight: 600; }
 .ficha-datos dd { margin: 0; color: var(--texto); font-size: var(--tam-md); overflow-wrap: anywhere; }
 .ficha-seccion { display: grid; gap: var(--e3); }
-.ficha-seccion > h3 { font-size: var(--tam-sm); }
 .ficha-qr { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: var(--e4); }
 .ficha-qr img { width: 112px; height: 112px; padding: 5px; border: 1px solid var(--borde); border-radius: var(--radio-sm); background: var(--lienzo-blanco); }
 .ficha-qr > div { display: grid; gap: var(--e3); min-width: 0; }

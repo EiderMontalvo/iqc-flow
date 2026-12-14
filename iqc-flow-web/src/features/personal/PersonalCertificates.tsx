@@ -348,6 +348,9 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
   const reset = (fn: () => void) => { fn(); setPage(0); };
   const filtered = !!(debounced || country || state);
   const brandName = (code: string) => brands.find(b => b.codigoPais === code)?.nombre || code;
+  // Solo los estados con certificados, contados en el país elegido
+  const delPais = resumen?.filter(r => !country || r.codigoPais === country);
+  const porEstado = delPais && { EMITIDO: delPais.reduce((t, r) => t + r.emitidos, 0), ANULADO: delPais.reduce((t, r) => t + r.anulados, 0) };
   return <div className="screen-body">
     <div className="page-heading"><div><h1>Certificados personales</h1><p>Cursos y competencias de personas, con su PDF y su enlace de consulta.</p></div>
       {canManage && <Boton variante="primario" onClick={() => setRegistering(true)}><Plus size={16} aria-hidden /> Registrar certificado</Boton>}</div>
@@ -365,7 +368,8 @@ export function PersonalCertificates({ canManage, initialCountry = '' }: { canMa
       <div className="list-toolbar">
         <SearchField value={text} onChange={v => reset(() => setText(v))} placeholder="Código, curso, nombre o documento" label="Buscar certificados personales" />
         <select aria-label="País" value={country} onChange={e => reset(() => setCountry(e.target.value))}><option value="">País</option>{brands.map(b => <option key={b.codigoPais} value={b.codigoPais}>{b.nombre}</option>)}</select>
-        <select aria-label="Estado" value={state} onChange={e => reset(() => setState(e.target.value))}><option value="">Estado</option><option value="EMITIDO">Emitidos</option><option value="ANULADO">Anulados</option></select>
+        <select aria-label="Estado" value={state} onChange={e => reset(() => setState(e.target.value))}><option value="">Estado</option>
+          {([['EMITIDO', 'Emitidos'], ['ANULADO', 'Anulados']] as const).filter(([k]) => !porEstado || porEstado[k] > 0 || k === state).map(([k, nombre]) => <option key={k} value={k}>{nombre}{porEstado ? ` (${porEstado[k]})` : ''}</option>)}</select>
         <label className="orden-listado"><span>Ordenar por</span><select value={orden} onChange={e => reset(() => setOrden(e.target.value as typeof orden))}>
           <option value="RECIENTES">Recién registrados</option><option value="EMISION">Fecha de emisión</option></select></label>
         {filtered && <Boton variante="texto" onClick={() => reset(() => { setText(''); setCountry(''); setState(''); })}><FilterX size={14} aria-hidden /> Limpiar</Boton>}

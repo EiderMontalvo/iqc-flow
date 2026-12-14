@@ -45,8 +45,7 @@ responda en ~15 ms. Por eso:
   comparten la llamada; si la respuesta no cambió se devuelve el mismo objeto, para que React no vuelva a pintar. Cualquier
   POST, PUT, PATCH o DELETE que termina bien vacía la caché (`vaciarCache`). No se guardan la sesión, el contador de
   notificaciones ni los correos. Los datos de la caché son compartidos: no se modifican en el sitio.
-- **Dirección por pantalla** (`app/App.tsx`, `RUTAS`): `#/cotizaciones`, `#/empresariales?pais=PE&vigencia=POR_VENCER`. Recargar
-  mantiene la pantalla y atrás / adelante del navegador la recorren. Va con «#» porque el hosting sirve archivos estáticos.
+- **Dirección por pantalla** (`app/App.tsx`, `RUTAS`): `/cotizaciones`, `/empresariales?pais=PE&vigencia=POR_VENCER`, sin `#` desde el 10/12/2026. Recargar vuelve a la misma pantalla y atrás / adelante del navegador funcionan. Apache devuelve `index.html` en cualquier ruta que no sea un archivo (`public/.htaccess`; `/api`, `/assets` y `/.well-known` quedan fuera), y los marcadores viejos `/#/…` se convierten al abrir. **Al desplegar**, el `.htaccess` de la carpeta pública de cPanel no se copia (lleva el bloque de PHP de cPanel): su bloque `mod_rewrite` se agrega a mano una sola vez.
 - **Búsquedas:** espera de 200 ms en las listas; el buscador de clientes de los formularios espera 150 ms, filtra al instante lo
   que ya encontró mientras llega la respuesta y dice «Buscando…» en lugar de «Sin coincidencias».
 - **Apache** (`/etc/apache2/conf.d/userdata/ssl/2_4/{iqc,iqclatam}/<dominio>/rendimiento.conf`, panel y los dos portales):

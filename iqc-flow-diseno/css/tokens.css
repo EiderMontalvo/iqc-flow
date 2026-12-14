@@ -99,6 +99,9 @@
   --rejilla: #e6eaf0;
   /* Categórica (partes de un total), en orden fijo; validada con la skill de visualización (CVD ΔE ≥ 9) */
   --serie-1: #1a33e0; --serie-2: #eb6834; --serie-3: #1baf7a;
+  /* 10/12/2026 (dona de Satisfacción): 4.º tono y gris de «Otras». En un anillo de orden fijo 1-2-3-4-otras, cada par vecino
+     (también otras↔1) pasa la validación de daltonismo; 2 y 4 nunca se tocan */
+  --serie-4: #f2a600; --serie-otras: #8b93a7;
 
   --sombra-hoja: 0 1px 2px rgb(0 25 45 / .06), 0 12px 32px -12px rgb(0 25 45 / .22);
   --sombra-flotante: 0 8px 24px -4px rgb(0 25 45 / .16);
@@ -176,6 +179,7 @@
   --grafico-hover: #8f9bff;
   --rejilla: #22232d;
   --serie-1: #6b7bff; --serie-2: #d95926; --serie-3: #199e70;
+  --serie-4: #d28e05; --serie-otras: #7d8499;
 
   --sombra-hoja: 0 1px 2px rgb(0 0 0 / .4), 0 12px 32px -12px rgb(0 0 0 / .6);
   --sombra-flotante: 0 8px 24px -4px rgb(0 0 0 / .55);

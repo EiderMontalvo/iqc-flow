@@ -55,9 +55,10 @@ const SCREENS: Record<Screen, ScreenDef> = {
 };
 
 /**
- * Dirección de cada pantalla (10/12/2026): «#/cotizaciones», con los filtros con que se abrió («#/empresariales?pais=PE»).
- * Recargar la página vuelve a la misma pantalla y atrás / adelante del navegador recorren las pantallas. Va en el «#» porque el
- * hosting sirve el panel como archivos estáticos: una ruta sin «#» daría 404 al recargar.
+ * Dirección de cada pantalla: «/cotizaciones», con los filtros con que se abrió («/empresariales?pais=PE»). Recargar la página
+ * vuelve a la misma pantalla y atrás / adelante del navegador recorren las pantallas. Sin «#» desde el 10/12/2026 (pedido del
+ * usuario): Apache devuelve index.html en cualquier ruta que no sea un archivo (public/.htaccess). Las direcciones viejas con
+ * «#/…» (marcadores) se pasan a la nueva al abrir.
  */
 const RUTAS: Record<Screen, string> = {
   overview: 'hoy',
@@ -76,8 +77,10 @@ const RUTAS: Record<Screen, string> = {
   settings: 'configuracion',
 };
 const PARAMETROS: Array<[keyof Params, string]> = [['country', 'pais'], ['validity', 'vigencia'], ['view', 'vista']];
+/** Un marcador viejo («/#/cotizaciones») pasa a «/cotizaciones» sin recargar */
+if (window.location.hash.startsWith('#/')) window.history.replaceState(null, '', window.location.hash.slice(1));
 function leerDireccion(): { screen: Screen | null; params: Params } {
-  const [ruta, consulta = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
+  const ruta = window.location.pathname.replace(/^\/+|\/+$/g, ''), consulta = window.location.search.slice(1);
   const screen = (Object.keys(RUTAS) as Screen[]).find(s => RUTAS[s] === ruta) ?? null;
   const q = new URLSearchParams(consulta), params: Params = {};
   for (const [clave, nombre] of PARAMETROS) { const v = q.get(nombre); if (v) params[clave] = v; }
@@ -87,7 +90,7 @@ function direccionDe(screen: Screen, params: Params) {
   const q = new URLSearchParams();
   for (const [clave, nombre] of PARAMETROS) { const v = params[clave]; if (v) q.set(nombre, v); }
   const consulta = q.toString();
-  return `#/${RUTAS[screen]}${consulta ? `?${consulta}` : ''}`;
+  return `/${RUTAS[screen]}${consulta ? `?${consulta}` : ''}`;
 }
 
 /** Cada rol trabaja en su propio espacio: su inicio y solo las secciones de su área */
@@ -152,7 +155,7 @@ export function App() {
     return () => media.removeEventListener('change', apply);
   }, [theme]);
   useEffect(() => { api.me().then(setUser).catch(() => {}).finally(() => setLoading(false)); }, []);
-  // Atrás / adelante del navegador (o un enlace con «#/…»): abre la pantalla de la dirección
+  // Atrás / adelante del navegador: abre la pantalla de la dirección
   useEffect(() => {
     const alCambiar = () => { const d = leerDireccion(); setScreen(d.screen); setParams(d.params); setVisit(n => n + 1); setMenuOpen(false); };
     window.addEventListener('popstate', alCambiar);
@@ -179,11 +182,11 @@ export function App() {
     try { if (value === 'light') localStorage.removeItem('iqc-flow-theme'); else localStorage.setItem('iqc-flow-theme', value); } catch { /* solo esta sesión */ }
   }
   async function logout() {
-    try { await api.logout(); setUser(null); setScreen(null); setParams({}); window.history.replaceState(null, '', window.location.pathname); }
+    try { await api.logout(); setUser(null); setScreen(null); setParams({}); window.history.replaceState(null, '', '/'); }
     catch (e) { window.alert(errorText(e)); }
   }
   if (loading) return <main className="center-screen" aria-busy="true"><BrandMark alto={64} /></main>;
-  // Al entrar se respeta la dirección (p. ej. si la sesión venció en #/cotizaciones, se vuelve ahí)
+  // Al entrar se respeta la dirección (p. ej. si la sesión venció en /cotizaciones, se vuelve ahí)
   if (!user) return <Login onLogin={u => { setUser(u); const d = leerDireccion(); setScreen(d.screen); setParams(d.params); }} />;
   if (user.debeCambiarContrasena) return <PasswordChange user={user} onDone={setUser} />;
 
@@ -198,7 +201,7 @@ export function App() {
   const navigate = (target: Screen, next: Params = {}) => {
     setScreen(target); setParams(next); setVisit(n => n + 1); setMenuOpen(false);
     const direccion = direccionDe(target, next);
-    if (window.location.hash !== direccion) window.history.pushState(null, '', direccion);
+    if (window.location.pathname + window.location.search !== direccion) window.history.pushState(null, '', direccion);
     document.getElementById('contenido')?.scrollTo({ top: 0 });
   };
   const goCertificates = (target: CertificatesTarget | 'brands') => target === 'brands' ? navigate('brands')

@@ -118,7 +118,6 @@
 .tarea-acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e3) var(--e4); padding-top: var(--e1); }
 .tarea-acciones-avance, .tarea-acciones-plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
 .tarea-seccion { display: grid; gap: var(--e2); }
-.tarea-seccion > h3 { font-size: var(--tam-sm); text-transform: none; letter-spacing: 0; color: var(--texto); }
 .tarea-historial { display: grid; margin: 0; padding: 0; list-style: none; }
 .tarea-historial li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--e2); padding: var(--e2) 0; border-bottom: 1px solid var(--borde-suave); font-size: var(--tam-sm); color: var(--texto-2); }
 .tarea-historial li strong { color: var(--texto); font-weight: var(--peso-fuerte); }
@@ -238,7 +237,7 @@
 /* Fila de seguimiento: ícono en la tinta de su situación, qué es, prioridad, responsable y vencimiento */
 .fila-seguimiento {
   --tinta: var(--accion); --tinta-suave: var(--accion-suave);
-  display: grid; grid-template-columns: 36px minmax(0, 1fr) 110px 190px 150px; align-items: center; gap: var(--e4);
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) 110px 190px 150px; align-items: center; gap: var(--e4);
   width: 100%; padding: var(--e3) var(--e4); border: 0; border-bottom: 1px solid var(--borde); background: transparent;
   color: var(--texto); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--rapido) var(--salida);
 }
@@ -248,7 +247,8 @@
 .fila-seguimiento.tono-alerta { --tinta: var(--alerta); --tinta-suave: var(--alerta-suave); }
 .fila-seguimiento.tono-ok { --tinta: var(--ok); --tinta-suave: var(--ok-suave); }
 .fila-seguimiento.tono-neutro { --tinta: var(--neutro); --tinta-suave: var(--neutro-suave); }
-.fila-seguimiento-icono { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radio); background: var(--tinta-suave); color: var(--tinta); }
+.fila-seguimiento-icono { display: inline-flex; color: var(--tinta); }
+.fila-seguimiento-icono svg { width: 20px; height: 20px; }
 .fila-seguimiento-que { display: grid; gap: 2px; min-width: 0; }
 .fila-seguimiento-que strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fila-seguimiento-que span { color: var(--texto-2); font-size: var(--tam-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -265,9 +265,9 @@
 .fila-seguimiento-cuando strong { color: var(--tinta); font-size: var(--tam-sm); font-weight: 650; }
 .fila-seguimiento.tono-accion .fila-seguimiento-cuando strong { color: var(--texto); }
 .fila-seguimiento-cuando span { color: var(--texto-3); font-size: var(--tam-xs); font-variant-numeric: tabular-nums; }
-@media (max-width: 1180px) { .fila-seguimiento { grid-template-columns: 36px minmax(0, 1fr) 110px 140px; } .fila-seguimiento-quien { display: none; } }
+@media (max-width: 1180px) { .fila-seguimiento { grid-template-columns: 20px minmax(0, 1fr) 110px 140px; } .fila-seguimiento-quien { display: none; } }
 @media (max-width: 760px) {
-  .fila-seguimiento { grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--e3); }
+  .fila-seguimiento { grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--e3); }
   .fila-seguimiento-estado { display: none; }
 }
 
@@ -316,19 +316,21 @@
 
 /* Configuración por secciones: índice a la izquierda, sección a la derecha */
 .config { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--e6); align-items: start; }
-.config-indice { position: sticky; top: 0; display: grid; gap: var(--e4); padding: var(--e3); background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-lg); }
-.config-indice > div { display: grid; gap: 2px; }
+/* 10/12/2026: el índice se lee como las carpetas de Correos: sin caja, ítems de 34 px, gris al pasar, la sección abierta en azul suave */
+.config-indice { position: sticky; top: 0; display: grid; gap: var(--e5); padding: var(--e1) 0; }
+.config-indice > div { display: grid; gap: 1px; }
 .config-indice > div > span { padding: 0 var(--e3) var(--e1); color: var(--texto-3); font-size: var(--tam-xs); font-weight: 600; }
 .config-indice button {
-  display: flex; align-items: center; gap: var(--e3); min-height: 40px; padding: 0 var(--e3); border: 0; border-radius: var(--radio-sm);
-  background: transparent; color: var(--texto-2); font: inherit; font-size: var(--tam-sm); font-weight: 600; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: var(--e3); min-height: 34px; padding: 0 var(--e3); border: 0; border-radius: var(--radio-sm);
+  background: transparent; color: var(--texto-suave); font: inherit; font-size: var(--tam-md); font-weight: 400; text-align: left; cursor: pointer;
   transition: background-color var(--rapido) var(--salida), color var(--rapido) var(--salida);
 }
 .config-indice button svg { color: var(--texto-3); flex: none; }
-.config-indice button:hover { background: var(--superficie-2); color: var(--texto); }
-.config-indice button[aria-current="page"] { background: var(--accion-suave); color: var(--texto); }
+.config-indice button:hover { background: var(--superficie-hundida); color: var(--texto); }
+.config-indice button:active { background: var(--borde-suave); }
+.config-indice button[aria-current="page"] { background: var(--accion-suave); color: var(--enlace); font-weight: var(--peso-fuerte); }
 .config-indice button[aria-current="page"] svg { color: var(--accion); }
-.config-indice button small { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--superficie-hundida); color: var(--texto-2); font-size: var(--tam-xs); text-align: center; }
+.config-indice button small { margin-left: auto; color: var(--texto-2); font-size: var(--tam-xs); font-variant-numeric: tabular-nums; }
 .config-contenido { display: grid; gap: var(--e4); min-width: 0; }
 .config-cabecera h2 { font-size: var(--tam-xl); }
 .config-cabecera p { margin-top: var(--e1); color: var(--texto-2); }
@@ -344,7 +346,7 @@
   .config-indice { position: static; display: flex; gap: var(--e2); overflow-x: auto; padding: var(--e2); }
   .config-indice > div { display: flex; gap: var(--e1); }
   .config-indice > div > span { display: none; }
-  .config-indice button { white-space: nowrap; border: 1px solid var(--borde); background: var(--superficie); }
+  .config-indice button { white-space: nowrap; background: color-mix(in srgb, var(--texto) 6%, transparent); }
 }
 
 /* Cotizaciones */
@@ -384,7 +386,6 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 }
 /* Pasos de la cotización (enviar, responder, anular): bloque de la ficha, sin recuadro */
 .paso-cotizacion { display: grid; gap: var(--e4); }
-.paso-cotizacion h3 { font-size: var(--tam-sm); }
 .paso-cotizacion .form-actions { padding-top: var(--e4); }
 
 /* Evidencias de la cotización: filas con filete, sin tarjetas */
@@ -419,7 +420,8 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .satisfaccion-acciones, .satisfaccion-filtros { display: flex; flex-wrap: wrap; gap: var(--e2); }
 .satisfaccion-filtros { margin-bottom: var(--e4); }
 .satisfaccion-filtros select { width: auto; max-width: 100%; }
-.satisfaccion-resultados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e4); align-items: start; margin-bottom: var(--e5); }
+/* Los paneles de una misma fila se estiran a la misma altura (10/12/2026: «no al nivel») */
+.satisfaccion-resultados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e4); align-items: stretch; margin-bottom: var(--e5); }
 .satisfaccion-resultados .lista-medidores .cifra, .ficha .lista-medidores .cifra { white-space: nowrap; }
 .satisfaccion-resultados .lista-medidores .cifra small, .ficha .lista-medidores .cifra small { min-width: 8ch; }
 @media (min-width: 761px) { .satisfaccion-resultados .lista-medidores .medidor, .ficha .lista-medidores .medidor { grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) 120px; } }
@@ -448,7 +450,7 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .panel-solicitud { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .panel-solicitud-lectura { display: grid; gap: var(--e4); padding: var(--e5) var(--e6); background: var(--superficie); border-bottom: 1px solid var(--borde); }
 .panel-solicitud-lectura section { display: grid; gap: var(--e2); }
-.panel-solicitud-lectura h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); font-size: var(--tam-sm); }
+.panel-solicitud-lectura h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); }
 .panel-solicitud-lectura p, .panel-solicitud-lectura li { color: var(--texto-suave); font-size: var(--tam-sm); line-height: 1.55; }
 .panel-solicitud-lectura ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 4px; }
 .panel-solicitud-origen { display: flex; align-items: center; gap: 6px; color: var(--texto-2) !important; font-weight: 600; }
@@ -462,7 +464,6 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .panel-solicitud-lectura .secondary.small { justify-self: start; }
 .panel-solicitud-documento { flex: 1; min-height: 520px; display: flex; flex-direction: column; }
 .panel-solicitud-documento > section { padding: var(--e5) var(--e6); display: grid; gap: var(--e2); }
-.panel-solicitud-documento h3 { font-size: var(--tam-sm); }
 .panel-solicitud-texto { margin: 0; padding: var(--e4); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); color: var(--texto-suave); font: inherit; font-size: var(--tam-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .panel-solicitud-nombre { padding: var(--e5) var(--e6); color: var(--texto-2); font-size: var(--tam-sm); }
 
@@ -521,7 +522,7 @@ tr.fila-clic:hover td { background: color-mix(in srgb, var(--accion) 9%, var(--s
 .texto-tenue { color: var(--texto-3); }
 
 /* Detalle de cotización en pestañas (10/12/2026): el paso activo ocupa el cuerpo con una línea de contexto */
-.paso-cotizacion > div:first-child h3 { font-size: var(--tam-lg); font-weight: 650; text-transform: none; letter-spacing: normal; color: var(--texto); }
+.paso-cotizacion > div:first-child h3 { font-size: var(--tam-lg); }
 .paso-contexto { margin-top: 2px; color: var(--texto-2); font-size: var(--tam-sm); }
 .dialog-cuerpo > [role="tabpanel"]:focus-visible { outline: 2px solid var(--accion); outline-offset: var(--e2); border-radius: var(--radio-sm); }
 @media (max-width: 760px) {

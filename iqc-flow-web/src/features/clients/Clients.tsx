@@ -83,6 +83,9 @@ function ClientForm({ initial, onSave, onCancel, busy, error }: { initial?: Clie
     <div className="form-actions"><Boton type="button" variante="secundario" onClick={onCancel}>Cancelar</Boton><Boton type="submit" variante="primario" disabled={busy || (status === 'ACTIVO' && !ruc)}>{busy ? 'Guardando…' : initial ? 'Guardar cambios' : 'Crear cliente'}</Boton></div></form>;
 }
 
+/** Estados del filtro, con la cifra de las tarjetas que les corresponde */
+const FILTRO_ESTADO: [ClientStatus, string, string][] = [['PROSPECTO', 'Prospectos', 'prospectos'], ['ACTIVO', 'Activos', 'activos'], ['INACTIVO', 'Inactivos', 'inactivos']];
+
 export function Clients({ canWrite, canArchive, canReadActivities, canWriteActivities }: {
   canWrite: boolean; canArchive: boolean; canReadActivities: boolean; canWriteActivities: boolean;
 }) {
@@ -133,6 +136,8 @@ export function Clients({ canWrite, canArchive, canReadActivities, canWriteActiv
     try { const saved = detail.archivado ? await api.restoreClient(detail.id, detail.version) : await api.archiveClient(detail.id, detail.version); setDetail(saved); reload(); }
     catch (e) { setFormError(errorText(e)); } finally { setBusy(false); }
   }
+  // Solo los estados con clientes. Las cifras no cuentan los archivados: si se incluyen (o aún no hay cifras), van todos y sin número
+  const cifrasFiltro = archived ? null : cuentas;
   return <div className="screen-body">
     <div className="page-heading"><div><h1>Clientes</h1><p>Cartera de IQC Perú e IQC LATAM: datos, contactos, sedes y actividad.</p></div>
       {canWrite && <Boton variante="primario" onClick={() => { setDetail(null); setFormError(''); setMode('create'); }}><Plus size={16} aria-hidden /> Nuevo cliente</Boton>}</div>
@@ -145,7 +150,8 @@ export function Clients({ canWrite, canArchive, canReadActivities, canWriteActiv
     <section className="list-panel">
       <div className="list-toolbar">
         <SearchField value={text} onChange={v => { setText(v); setPage(0); }} placeholder="Nombre, código o RUC" label="Buscar clientes" />
-        <select aria-label="Filtrar por estado" value={filter} onChange={e => { setFilter(e.target.value as ClientStatus | 'TODOS'); setPage(0); }}><option value="TODOS">Todos los estados</option><option value="PROSPECTO">Prospectos</option><option value="ACTIVO">Activos</option><option value="INACTIVO">Inactivos</option></select>
+        <select aria-label="Filtrar por estado" value={filter} onChange={e => { setFilter(e.target.value as ClientStatus | 'TODOS'); setPage(0); }}><option value="TODOS">Todos los estados</option>
+          {FILTRO_ESTADO.filter(([k, , c]) => !cifrasFiltro || cifrasFiltro[c] > 0 || k === filter).map(([k, nombre, c]) => <option key={k} value={k}>{nombre}{cifrasFiltro ? ` (${cifrasFiltro[c]})` : ''}</option>)}</select>
         <label className="check-row"><input type="checkbox" checked={archived} onChange={e => { setArchived(e.target.checked); setPage(0); }} /> Incluir archivados</label>
       </div>
       {error && <div className="notice" role="alert">{error} <Boton variante="texto" onClick={reload}>Reintentar</Boton></div>}

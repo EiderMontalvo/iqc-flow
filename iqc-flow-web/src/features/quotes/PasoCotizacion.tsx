@@ -5,18 +5,18 @@ import { Boton } from '../../components/ui/Boton';
 import { CampoArchivo } from './CampoArchivo';
 import { dinero } from './textos';
 
-export type Paso = 'enviar' | 'responder' | 'anular' | 'corregir';
+export type Paso = 'enviar' | 'responder' | 'anular' | 'corregir' | 'eliminar';
 
 /** Lo que el detalle ejecuta: el paso en la API, el mensaje al terminar y, si se adjuntó, la evidencia del paso */
 export type EjecutarPaso = (paso: () => Promise<Quote>, ok: string, evidencia?: { tipo: EvidenceType; archivo: File }) => void;
 
 /**
- * Un paso de la cotización (enviar, registrar la respuesta, anular o corregir una enviada).
- * «Corregir» no se ejecuta aquí: confirma y llama a `alCorregir`, que abre la cotización nueva. Ocupa el cuerpo del cajón en lugar de las pestañas,
+ * Un paso de la cotización (enviar, registrar la respuesta, anular o corregir una enviada, eliminar un borrador).
+ * «Corregir» y «Eliminar» no se ejecutan aquí: confirman y llaman a `alCorregir` (abre la cotización nueva) o `alEliminar` (cierra el cajón). Ocupa el cuerpo del cajón en lugar de las pestañas,
  * con una línea que recuerda a qué cotización se aplica, y pide solo lo necesario.
  */
-export function PasoCotizacion({ paso, q, ocupado, alEjecutar, alCorregir, alVolver }: {
-  paso: Paso; q: Quote; ocupado: boolean; alEjecutar: EjecutarPaso; alCorregir: () => void; alVolver: () => void;
+export function PasoCotizacion({ paso, q, ocupado, alEjecutar, alCorregir, alEliminar, alVolver }: {
+  paso: Paso; q: Quote; ocupado: boolean; alEjecutar: EjecutarPaso; alCorregir: () => void; alEliminar: () => void; alVolver: () => void;
 }) {
   const hoy = isoDay(new Date());
   const [fecha, setFecha] = useState(hoy), [destinatarios, setDestinatarios] = useState(q.contactoCorreo || '');
@@ -69,6 +69,13 @@ export function PasoCotizacion({ paso, q, ocupado, alEjecutar, alCorregir, alVol
       con número nuevo y los mismos datos para que lo corrijas y lo envíes, y {q.numero} quedará anulada como «Reemplazada por»
       el nuevo número: su recordatorio se cancela y deja de contar como sin respuesta.</p>
     <div className="form-actions">{volver}<Boton type="submit" variante="primario" cargando={ocupado}>Crear el borrador corregible</Boton></div>
+  </form>;
+
+  if (paso === 'eliminar') return <form className="paso-cotizacion" onSubmit={e => { e.preventDefault(); alEliminar(); }}>
+    <div><h3>Eliminar borrador</h3>{contexto}</div>
+    <p className="paso-texto">El borrador {q.numero} nunca se envió, así que se puede eliminar del todo: desaparece de la lista con sus
+      líneas y sus evidencias. El número {q.numero} no se vuelve a usar y la bitácora guarda qué cotización era. No se puede deshacer.</p>
+    <div className="form-actions">{volver}<Boton type="submit" variante="peligro" cargando={ocupado}>Eliminar borrador</Boton></div>
   </form>;
 
   return <form className="paso-cotizacion" onSubmit={anular}>

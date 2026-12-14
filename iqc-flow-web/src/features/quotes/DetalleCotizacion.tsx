@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Ban, Check, CopyPlus, Pencil, Send, SquarePen } from 'lucide-react';
+import { Ban, Check, CopyPlus, Pencil, Send, SquarePen, Trash2 } from 'lucide-react';
 import { api, type Quote, type QuoteEvidences } from '../../lib/api';
 import { day, errorText } from '../../lib/format';
 import { Drawer } from '../../components/Drawer';
@@ -22,9 +22,12 @@ const PREFIJO = 'cotizacion';
  * para que no haga falta desplazarse hasta el final para actuar. Editar y cada paso (enviar, responder, anular) ocupan el
  * cuerpo del cajón en lugar de las pestañas, y «Volver» regresa a la pestaña en la que se estaba.
  * Una enviada se «Corrige» (borrador nuevo y la original anulada como reemplazada); una cerrada se «Cotiza de nuevo» (ADR-062).
+ * Un borrador se «Elimina» (nunca se envió); una enviada se «Anula», para que quede constancia (ADR-064).
  */
-export function DetalleCotizacion({ id, avisoInicial, puedeGestionar, alCerrar, alCambiar, alAbrir }: {
+export function DetalleCotizacion({ id, avisoInicial, puedeGestionar, alCerrar, alCambiar, alAbrir, alEliminar }: {
   id: string; avisoInicial?: string; puedeGestionar: boolean; alCerrar: () => void; alCambiar: () => void; alAbrir: (id: string, aviso?: string) => void;
+  /** Tras eliminar el borrador: la lista cierra el cajón y lo dice */
+  alEliminar: (numero: string) => void;
 }) {
   const [q, setQ] = useState<Quote | null>(null), [accion, setAccion] = useState<Accion>('ver'), [vista, setVista] = useState<Vista>('resumen');
   const [error, setError] = useState(''), [aviso, setAviso] = useState(avisoInicial ?? ''), [ocupado, setOcupado] = useState(false);
@@ -54,6 +57,13 @@ export function DetalleCotizacion({ id, avisoInicial, puedeGestionar, alCerrar, 
     } catch (e) { setError(errorText(e)); setOcupado(false); }
   }
 
+  async function eliminar() {
+    if (!q) return;
+    setOcupado(true); setError('');
+    try { await api.deleteQuote(q.id, q.version); alCambiar(); alEliminar(q.numero); }
+    catch (e) { setError(errorText(e)); setOcupado(false); }
+  }
+
   const viendo = !!q && accion === 'ver';
   const activas = evidencias ? vigentes(evidencias.evidencias).length : undefined;
   const pestanas = viendo ? <PestanasCajon prefijo={PREFIJO} etiqueta="Secciones de la cotización" activa={vista} alElegir={setVista} pestanas={[
@@ -67,7 +77,8 @@ export function DetalleCotizacion({ id, avisoInicial, puedeGestionar, alCerrar, 
     {q.estado === 'BORRADOR' && <Boton variante="secundario" onClick={() => abrir('editar')}><Pencil size={16} aria-hidden /> Editar</Boton>}
     {q.estado === 'ENVIADA' && <Boton variante="secundario" onClick={() => abrir('corregir')}><SquarePen size={16} aria-hidden /> Corregir</Boton>}
     {cerrada && <Boton variante="secundario" onClick={() => copiar(false)} cargando={ocupado}><CopyPlus size={16} aria-hidden /> Cotizar de nuevo</Boton>}
-    {(q.estado === 'BORRADOR' || q.estado === 'ENVIADA') && <Boton variante="secundario" onClick={() => abrir('anular')}><Ban size={16} aria-hidden /> Anular</Boton>}
+    {q.estado === 'BORRADOR' && <Boton variante="secundario" onClick={() => abrir('eliminar')}><Trash2 size={16} aria-hidden /> Eliminar</Boton>}
+    {q.estado === 'ENVIADA' && <Boton variante="secundario" onClick={() => abrir('anular')}><Ban size={16} aria-hidden /> Anular</Boton>}
     <div className="pie-principal">
       {q.estado === 'BORRADOR' && <Boton variante="primario" onClick={() => abrir('enviar')}><Send size={16} aria-hidden /> Marcar como enviada</Boton>}
       {q.estado === 'ENVIADA' && <Boton variante="primario" onClick={() => abrir('responder')}><Check size={16} aria-hidden /> Registrar respuesta</Boton>}
@@ -81,7 +92,7 @@ export function DetalleCotizacion({ id, avisoInicial, puedeGestionar, alCerrar, 
     {aviso && <p className="form-success" role="status"><Check size={14} aria-hidden /> {aviso}</p>}
     {!q ? <div className="skeleton-rows" aria-hidden><span /><span /><span /></div>
       : accion === 'editar' ? <FormularioCotizacion inicial={q} alGuardar={n => { setQ(n); setAccion('ver'); setAviso('Cambios guardados.'); alCambiar(); }} alCancelar={() => setAccion('ver')} />
-      : accion !== 'ver' ? <PasoCotizacion paso={accion} q={q} ocupado={ocupado} alEjecutar={ejecutar} alCorregir={() => copiar(true)} alVolver={() => abrir('ver')} />
+      : accion !== 'ver' ? <PasoCotizacion paso={accion} q={q} ocupado={ocupado} alEjecutar={ejecutar} alCorregir={() => copiar(true)} alEliminar={eliminar} alVolver={() => abrir('ver')} />
       : null}
     {/* Las pestañas quedan montadas aunque estén ocultas: Evidencias rotula su pestaña y conserva lo que se estaba agregando */}
     {q && <>

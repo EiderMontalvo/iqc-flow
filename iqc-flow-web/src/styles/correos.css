@@ -107,7 +107,7 @@
 .correo-acciones.solo-volver, .solo-una-columna { display: none; }
 .correo-hoja { display: grid; align-content: start; gap: var(--e5); max-width: 860px; padding: var(--e5) var(--e6) var(--e8); }
 .correo-hoja > * { min-width: 0; }
-.correo-hoja h3 { margin-bottom: var(--e2); font-size: var(--tam-md); letter-spacing: 0; text-transform: none; color: var(--texto); }
+.correo-hoja h3 { margin-bottom: var(--e2); }
 .correo-cabecera { display: grid; gap: var(--e4); }
 .correo-cabecera h2 { font-size: var(--tam-2xl); line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
 .correo-cabecera h2:focus { outline: none; }

@@ -263,7 +263,7 @@ La paleta se reparte en tres familias: la marca sobre negro (negro, azul IQC y e
 - **Texto del carril** (`cromo-texto-2`): encabezados de grupo, iconos en reposo, correo de la cuenta. Hover y activo del carril son veladuras blancas (`cromo-hover` al 7 %, `cromo-activo` al 11 %); el foco sobre negro es `foco-cromo`.
 - **Papel** (`papel`, `--fondo`): fondo del área de trabajo. En oscuro, **Grafito** (`grafito-fondo`).
 - **Superficie** (`superficie`) para paneles, tablas y cajones; `superficie-2` para barras de herramientas, hovers de fila, cajas de detalle; `superficie-hundida` para pistas de barras, campos deshabilitados y esqueletos.
-- **Bordes**: `borde` en paneles y filas, `borde-suave`/`rejilla` en la rejilla de gráficos, `borde-fuerte` en campos y botones secundarios.
+- **Bordes**: `borde` en paneles y filas, `borde-suave`/`rejilla` en la rejilla de gráficos, `borde-fuerte` en campos (los botones secundarios no llevan borde desde el 10/12/2026); `borde` entre filas de tabla.
 - **Tinta** (`texto`) y sus escalones `texto-suave`, `texto-2` (secundario) y `texto-3` (etiquetas, ejes y ayudas). Todos con contraste ≥ 4.5:1 en ambos temas, medido.
 
 ### Named Rules
@@ -289,7 +289,8 @@ La paleta se reparte en tres familias: la marca sobre negro (negro, azul IQC y e
 - **Cifra** (650, 1.4375rem, tabular): contadores de la franja «Hoy», de seguimientos y la cifra en línea de un gráfico de una sola categoría.
 - **Body** (400, 0.875rem, 1.5): texto de interfaz, celdas de tabla, navegación. Notas largas hasta 72ch.
 - **Body small** (0.8125rem): metadatos, ayudas, avisos, filtros.
-- **Label** (600, 0.75rem, 0.05em, mayúsculas): cabeceras de tabla y rótulos de dato dentro de la caja de detalle (y los `legend` de formulario a 0.8125rem). Son rótulos de columna o de campo, no antetítulos.
+- **Label** (600, 0.75rem, `texto-3`, en frase desde el 10/12/2026): encabezados de grupo y rótulos cortos, como «Hoy» / «Ayer» en Correos. Excepción: la cabecera de tabla conserva mayúsculas en `enlace` sobre la franja azul (ver Tablas). Los rótulos de la caja de detalle van en 0.8125rem 400 `texto-2`. Son rótulos de columna o de campo, no antetítulos.
+- **Subtítulo** (`h3`, `legend`: 650, 0.875rem, `texto`, en frase): secciones de formularios, cajones y fichas. Fuera de las cabeceras de tabla, nada del panel va en MAYÚSCULAS forzadas (10/12/2026).
 - **Código** (500, 0.92em, 0.02em, cero con barra): códigos de certificado y URL del QR, para cotejarlos con el papel impreso.
 - **Titular** (Source Serif 4 600, 1.1875rem en el detalle; a tamaño de fila en las listas): nombre del titular en el detalle del certificado, en «Certificados por vencer» y en «Últimos personales».
 
@@ -348,10 +349,14 @@ El símbolo IQC (anillo octogonal abierto, pieza de cierre y marcador central) e
 ### Buttons
 - **Shape:** esquinas suaves (6 px), 38 px de alto, 0 16 px de relleno; variante pequeña de 30 px.
 - **Primary:** azul IQC vivo con texto blanco, 600. Hover a `accion-hover`; al presionar baja 1 px.
-- **Secondary:** superficie blanca, borde `borde-fuerte`, tinta. Hover a `superficie-2` con borde `texto-3`.
+- **Secondary (10/12/2026, como en Correos):** tonal, sin borde: veladura de la tinta al 6 % (10 % al pasar, 14 % al pulsar), texto en tinta. Funciona igual en claro y oscuro. También el botón del campo de archivo.
+- **Paginación:** botones planos en `texto-suave`; fondo `superficie-hundida` solo al pasar.
 - **Texto:** sin fondo, en `accion`, subrayado al pasar; en `mal` si es destructivo.
 - **Icono:** 34 × 34, transparente, hover en `superficie-hundida`.
 - **Sobre negro (acceso):** 48 px de alto, azul IQC vivo, texto 1rem.
+
+### Navegación interna (10/12/2026)
+El índice de Configuración se lee como las carpetas de Correos: sin caja, grupos con encabezado en `label`, ítems de 34 px en 0.875rem 400 `texto-suave` con ícono en `texto-3`; hover `superficie-hundida`, al pulsar `borde-suave`; la sección abierta en `accion-suave` con texto `enlace` 600 e ícono `accion`. La cifra va como número suelto en `texto-2`, sin píldora. En móvil los ítems pasan a una fila desplazable de botones tonales.
 
 ### Chips
 - **Etiqueta de estado:** solo la palabra en la tinta del estado (`--ok`, `--alerta`, `--mal`, `--pausa`; neutros en `texto-2`), 600, sin punto ni píldora (26/11/2026).
@@ -359,9 +364,11 @@ El símbolo IQC (anillo octogonal abierto, pieza de cierre y marcador central) e
 
 ### Cards / Containers
 - **Color del ícono de una cifra:** rojo, ámbar y verde solo para estados (atrasado, por vencer, vigente); todas las demás cifras en el azul de IQC (`tono-accion`). No hay ícono gris: se leía como «sin color» (26/11/2026).
+- **Íconos sin recuadro** (10/12/2026, pedido del usuario): el ícono de una cifra, de una tarjeta de tipo o de una fila de seguimiento va solo, en la tinta de su estado, sin cuadrado de fondo `tinta-suave`. No se vuelve a encerrar un ícono en un chip.
+- **Botones de la cabecera sin círculo** (10/12/2026): plegar el menú, notificaciones y la cuenta son botones de ícono de 36 px, sin borde ni fondo, con radio 6 px; el fondo `superficie-hundida` aparece solo al pasar o con el menú abierto. La cuenta muestra ícono de persona, nombre y flecha (sin círculo de iniciales); en móvil solo el ícono.
 - **Íconos:** van en las tarjetas de cifra (`TarjetaCifra`), en el carril y en los botones. **Los títulos de panel (`.panel-title h2`) no llevan ícono** (26/11/2026): con uno solo con ícono la pantalla se ve dispareja.
 - **Corner Style:** 10 px.
-- **Background:** `superficie` sobre `papel`; cajas internas en `superficie-2` con radio 8 px.
+- **Background:** `superficie` sobre `papel`; cajas internas (caja de detalle) en `superficie-2` con radio 8 px y sin borde (10/12/2026, como el resumen de un correo).
 - **Shadow Strategy:** ninguna (ver Plano en Reposo).
 - **Border:** 1 px `borde`. Panel de alerta con borde mezclado al 45 % de `mal` y fondo `mal-suave`.
 - **Internal Padding:** 20 px (`e5`).
@@ -374,8 +381,10 @@ El símbolo IQC (anillo octogonal abierto, pieza de cierre y marcador central) e
 - **Sobre negro (acceso):** campo oscuro translúcido (`rgb(8 10 14 / .72)`), borde blanco al 18 %, 48 px; foco en `foco-cromo`.
 
 ### Tablas
-- **Color (26/11/2026):** encabezado en franja `accion-suave` con texto `enlace`; filas pares con tinte azul al 55 % de `accion-suave`; fila bajo el mouse en azul al 9 %; el identificador que abre el detalle (código del certificado) en `enlace`. Los tintes de estado (por vencer, vencido) mandan sobre el alterno. Los códigos largos solo se parten después de cada «/».
-Cabecera fija en `label` con `texto-2`, celdas de 12 × 16 px con borde inferior, fila clicable con hover en `superficie-2` y foco en `accion-suave`. Filas por vencer y vencidas se tiñen con su `-suave` a media intensidad. Acciones de fila aparecen al pasar o al enfocar (siempre visibles en pantallas táctiles). Por debajo de 760 px se cambian por lista de filas.
+- **Color (26/11/2026, confirmado por el usuario el 10/12/2026):** encabezado en franja `accion-suave` con texto `enlace` en `label` con mayúsculas; filas pares con tinte azul al 55 % de `accion-suave`; fila bajo el mouse en azul al 9 %; el identificador que abre el detalle (código del certificado) en `enlace`. Los tintes de estado (por vencer, vencido) mandan sobre el alterno. Los códigos largos solo se parten después de cada «/». **Las tablas no llevan el estilo blanco de Correos:** se probó el 10/12/2026 y el usuario lo rechazó («lucen blancas y sin colores»).
+Cabecera fija, celdas de 12 × 16 px con borde inferior `borde`, foco de fila en `accion-suave`; la barra de búsqueda y filtros de la lista sobre `superficie-2`. Filas por vencer y vencidas se tiñen con su `-suave` a media intensidad. Acciones de fila aparecen al pasar o al enfocar (siempre visibles en pantallas táctiles). Por debajo de 760 px se cambian por lista de filas.
+
+- **Tarjetas que filtran (10/12/2026):** en una pantalla con lista, cada tarjeta de cifra filtra la lista y cuenta exactamente lo que el filtro muestra (no «este mes» si filtra todas). Un porcentaje no es tarjeta: va en el detalle de la tarjeta a la que pertenece (la conversión, en Aceptadas). El filtro de estado ofrece solo los estados con registros, con su número.
 
 ### Cajón de detalle
 Panel lateral derecho de 600 px (920 px el ancho), cabecera fija con título y subtítulo, entrada de 220 ms desde 24 px. El detalle del certificado lleva caja de datos con rótulos en `label`, el titular en serif, el ciclo de 3 años con la marca de hoy y el QR en caja propia.
@@ -432,6 +441,8 @@ Registrar, corregir y ver un certificado (empresarial o personal) usan el cajón
 - **Campo de archivo** (`CampoArchivo`): una línea discontinua de 44 px para elegir o arrastrar; lo elegido se lista debajo con su peso y una X.
 
 ### Resultados de satisfacción
+- **Paneles a la misma altura (10/12/2026):** los paneles de resultados van de dos en dos y se estiran al alto del mayor de su fila.
+- **Por norma en dona (10/12/2026, pedido del usuario):** la dona muestra el reparto de las respuestas por norma (un cliente con dos normas cuenta en ambas); el % de satisfechos de cada norma va en la leyenda, no en el sector, porque esos porcentajes no son partes de un total. `GraficoDona`: anillo de 24 px, 2 px de superficie entre sectores, el total en el centro (o la parte señalada al pasar o enfocar un sector o su fila), leyenda con muestra, nombre, parte y detalle. Máximo cinco sectores: las cuatro normas con más respuestas **sin filtros** llevan `serie-1` a `serie-4` (así conservan su color al filtrar) y el resto comparte `serie-otras`. El orden fijo del anillo 1-2-3-4-otras está validado con la skill de visualización en claro y oscuro (cada par vecino, también otras↔1); el naranja (2) y el amarillo (4) nunca se tocan.
 - **Medidores** de una sola serie en azul, desde cero y con la escala completa (5 o 100). La cifra y cuántas respuestas la sostienen van siempre al lado, en columnas alineadas.
 - **El estado de una encuesta** va en texto («Esperando respuesta», «Requiere atención»), sin pastilla.
 

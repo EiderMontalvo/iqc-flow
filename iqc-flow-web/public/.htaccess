@@ -9,3 +9,13 @@
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
+
+# Direcciones sin «#» (10/12/2026): /cotizaciones, /personales?pais=PE… devuelven index.html, que abre la pantalla. Los archivos
+# que existen (assets, íconos) se sirven tal cual; /api/ no llega aquí porque Apache la pasa antes al proxy de la API
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_URI} !^/(api|assets|\.well-known)/
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>

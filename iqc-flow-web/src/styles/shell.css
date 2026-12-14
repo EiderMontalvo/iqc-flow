@@ -77,23 +77,25 @@
 .cabecera-saludo strong { font-size: var(--tam-lg); font-weight: 650; color: var(--texto); letter-spacing: -.01em; }
 .cabecera-saludo > span { color: var(--texto-2); font-size: var(--tam-sm); }
 .cabecera-acciones { display: flex; align-items: center; gap: var(--e2); margin-left: auto; }
+/* 10/12/2026: botones de la cabecera sin círculo ni borde (pedido del usuario): como los botones de ícono, fondo solo al pasar */
 .cabecera-boton {
-  position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--borde); border-radius: 50%;
-  background: var(--superficie); color: var(--texto-2); cursor: pointer; transition: border-color var(--rapido) var(--salida), color var(--rapido) var(--salida);
+  position: relative; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--radio-sm);
+  background: transparent; color: var(--texto-2); cursor: pointer; transition: background-color var(--rapido) var(--salida), color var(--rapido) var(--salida);
 }
-.cabecera-boton:hover { border-color: var(--borde-fuerte); color: var(--texto); }
+.cabecera-boton:hover { background: var(--superficie-hundida); color: var(--texto); }
 .cabecera-insignia {
-  position: absolute; top: -4px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--fondo); border-radius: 999px;
+  position: absolute; top: -2px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--superficie); border-radius: 999px;
   background: var(--iqc-azul-vivo); color: var(--texto-inverso); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
 }
 .cabecera-perfil { position: relative; }
 .cabecera-cuenta {
-  display: flex; align-items: center; gap: var(--e2); height: 40px; padding: 0 var(--e3) 0 4px; border: 1px solid var(--borde); border-radius: 999px;
-  background: var(--superficie); color: var(--texto); font: inherit; font-size: var(--tam-sm); font-weight: 600; cursor: pointer;
-  transition: border-color var(--rapido) var(--salida);
+  display: flex; align-items: center; gap: var(--e2); height: 36px; padding: 0 var(--e2); border: 0; border-radius: var(--radio-sm);
+  background: transparent; color: var(--texto); font: inherit; font-size: var(--tam-sm); font-weight: 600; cursor: pointer;
+  transition: background-color var(--rapido) var(--salida);
 }
-.cabecera-cuenta:hover, .cabecera-cuenta[aria-expanded="true"] { border-color: var(--borde-fuerte); }
-.cabecera-cuenta svg { color: var(--texto-3); }
+.cabecera-cuenta:hover, .cabecera-cuenta[aria-expanded="true"] { background: var(--superficie-hundida); }
+.cabecera-cuenta-flecha { color: var(--texto-3); }
+.cabecera-cuenta-icono { color: var(--texto-2); }
 .cabecera-cuenta-nombre { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar-cabecera { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--iqc-negro); color: var(--texto-inverso); font-size: var(--tam-xs); font-weight: 700; letter-spacing: .02em; flex: none; }
 .avatar-cabecera.grande { width: 48px; height: 48px; font-size: var(--tam-md); }
@@ -145,11 +147,12 @@
   .cabecera .menu-button:focus-visible, .cabecera-boton:focus-visible, .cabecera-cuenta:focus-visible { outline-color: var(--foco-cromo); }
   .cabecera-saludo { display: none; }
   .cabecera-titulo { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cabecera-boton, .cabecera-cuenta { background: transparent; border-color: var(--cromo-borde); color: var(--cromo-texto); }
-  .cabecera-boton:hover, .cabecera-cuenta:hover { border-color: var(--cromo-borde-fuerte); color: var(--texto-inverso); }
+  .cabecera-boton, .cabecera-cuenta { background: transparent; color: var(--cromo-texto); }
+  .cabecera-boton:hover, .cabecera-cuenta:hover, .cabecera-cuenta[aria-expanded="true"] { background: var(--cromo-hover); color: var(--texto-inverso); }
   .cabecera-insignia { border-color: var(--cromo); }
-  .cabecera-cuenta { padding: 0 4px; }
-  .cabecera-cuenta-nombre, .cabecera-cuenta > svg { display: none; }
+  .cabecera-cuenta { width: 36px; padding: 0; justify-content: center; }
+  .cabecera-cuenta-nombre, .cabecera-cuenta-flecha { display: none; }
+  .cabecera-cuenta-icono { color: inherit; }
   .avatar-cabecera { background: var(--cromo-velo-fuerte); }
   .screen-body { padding: var(--e5) var(--e4) var(--e10); }
   .page-heading { flex-direction: column; align-items: stretch; gap: var(--e4); }

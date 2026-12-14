@@ -98,7 +98,7 @@
 .barra-segmentada .segmento.activo { filter: brightness(1.1); }
 .barra-segmentada .segmento:focus-visible { box-shadow: 0 0 0 2px var(--superficie), 0 0 0 4px var(--foco); }
 .barra-segmentada .grafico-tooltip { left: 50%; top: -8px; }
-.serie-1 { background: var(--serie-1); } .serie-2 { background: var(--serie-2); } .serie-3 { background: var(--serie-3); }
+.serie-1 { background: var(--serie-1); } .serie-2 { background: var(--serie-2); } .serie-3 { background: var(--serie-3); } .serie-4 { background: var(--serie-4); } .serie-otras { background: var(--serie-otras); }
 .barra-segmentada .leyenda { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e2); }
 .barra-segmentada .leyenda li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: var(--e2); padding-bottom: var(--e2); border-bottom: 1px solid var(--borde-suave); font-size: var(--tam-sm); color: var(--texto-suave); }
 .barra-segmentada .leyenda li:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -132,4 +132,31 @@
   .grafico-barras .pista { grid-column: 1 / -1; grid-row: 2; }
   .lista-medidores .medidor { grid-template-columns: minmax(0, 1fr) auto; }
   .lista-medidores .pista { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Dona (partes de un total, ≤ 5 sectores): anillo de 24 px con 2 px de superficie entre sectores, centro con el total o la
+   parte señalada y leyenda con nombre y cifras en tokens de texto. Orden fijo de colores 1-2-3-4-otras (ver GraficoDona) */
+.grafico-dona { display: grid; grid-template-columns: 168px minmax(0, 1fr); align-items: center; gap: var(--e5); }
+.dona { position: relative; width: 168px; aspect-ratio: 1; }
+.dona svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dona .sector { stroke: var(--superficie); stroke-width: 2; stroke-linejoin: round; transition: opacity var(--rapido) var(--salida); }
+.dona path.sector.serie-1 { fill: var(--serie-1); } .dona path.sector.serie-2 { fill: var(--serie-2); } .dona path.sector.serie-3 { fill: var(--serie-3); }
+.dona path.sector.serie-4 { fill: var(--serie-4); } .dona path.sector.serie-otras { fill: var(--serie-otras); }
+.dona circle.sector { stroke: var(--serie-1); } .dona circle.sector.serie-otras { stroke: var(--serie-otras); }
+.dona circle.sector.serie-2 { stroke: var(--serie-2); } .dona circle.sector.serie-3 { stroke: var(--serie-3); } .dona circle.sector.serie-4 { stroke: var(--serie-4); }
+.dona .sector.atenuado { opacity: .3; }
+.dona-centro { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1px; padding: 0 44px; text-align: center; pointer-events: none; }
+.dona-centro strong { color: var(--texto); font-size: var(--tam-xl); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dona-centro span { max-width: 100%; overflow: hidden; color: var(--texto-2); font-size: var(--tam-xs); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.dona-leyenda { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; min-width: 0; }
+.dona-leyenda li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 7.5rem; align-items: center; gap: var(--e3); padding: 7px var(--e2); margin: 0 calc(var(--e2) * -1); border-radius: var(--radio-sm); outline: none; cursor: default; font-size: var(--tam-sm); transition: background-color var(--rapido) var(--salida); }
+.dona-leyenda li:hover, .dona-leyenda li.activa { background: var(--superficie-2); }
+.dona-leyenda li:focus-visible { box-shadow: inset 0 0 0 2px var(--foco); }
+.dona-leyenda .muestra { width: 12px; height: 12px; border-radius: 3px; }
+.dona-leyenda .nombre { min-width: 0; overflow: hidden; color: var(--texto-suave); text-overflow: ellipsis; white-space: nowrap; }
+.dona-leyenda .parte { color: var(--texto); font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.dona-leyenda .detalle { color: var(--texto-3); font-size: var(--tam-xs); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+@media (max-width: 560px) {
+  .grafico-dona { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .dona-leyenda { width: 100%; }
 }

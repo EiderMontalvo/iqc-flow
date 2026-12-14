@@ -211,7 +211,9 @@ export interface SurveyResults {
 export interface SurveySendingProposal {
   cuentas: Array<{ cuenta: string; remitente: string }>; cuentaSugerida: string | null; contactos: Array<{ nombre: string; cargo: string | null; correo: string; principal: boolean }>; asunto: string; texto: string;
 }
-export interface QuoteCounts { borradores: number; enviadas: number; enviadasSinRespuesta: number; aceptadasMes: number; emitidasMes: number; conversion12Meses: number | null; diasSinRespuesta: number }
+export interface QuoteCounts { borradores: number; enviadas: number; enviadasSinRespuesta: number; aceptadasMes: number; emitidasMes: number; conversion12Meses: number | null; diasSinRespuesta: number;
+  /** Todas las de cada estado; un estado sin ninguna no viene */
+  porEstado: Partial<Record<QuoteState, number>> }
 export interface RequestAnalysis {
   origen: 'LOCAL' | 'IA'; resumen: string | null; puntosClave: string[]; faltantes: string[]; advertencias: string[];
   empresa: { ruc: string | null; razonSocial: string | null; direccion: string | null; distrito: string | null; provincia: string | null; departamento: string | null; clienteId: string | null; clienteRazonSocial: string | null };
@@ -476,6 +478,8 @@ export const api = {
   /** «Cotizar de nuevo»: borrador nuevo a partir de una aceptada, rechazada o anulada; la original no cambia */
   duplicateQuote: (id: string) => request<Quote>(`/cotizaciones/${id}/duplicado`, { method: 'POST' }),
   /** «Corregir» una enviada: borrador nuevo y la original anulada como «Reemplazada por COT-…» (ADR-062) */
+  /** Solo un borrador (ADR-064); una enviada se anula */
+  deleteQuote: (id: string, version: number) => request<void>(`/cotizaciones/${id}?version=${version}`, { method: 'DELETE' }),
   correctQuote: (id: string, version: number) => request<Quote>(`/cotizaciones/${id}/correccion`, { method: 'POST', body: JSON.stringify({ version }) }),
   documentUrl: (id: string) => `${BASE}/documentos/${id}/contenido`,
   /** El documento como Blob, con la sesión: la API no se deja mostrar en marcos (X-Frame-Options), su copia local sí */
