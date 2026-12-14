@@ -20,5 +20,10 @@ public enum CategoriaDocumento {
   FIRMA_USUARIO,
   /**prueba guardada en una cotización; se sube y se descarga solo desde ella, con los permisos de cotizaciones*/
   EVIDENCIA_COTIZACION,
-  OTRO
+  /**archivo de un proceso de certificación (solicitud, contrato, informes); se sube y se descarga solo desde él, con los permisos de procesos*/
+  EVIDENCIA_PROCESO,
+  OTRO;
+
+  /**prueba que pertenece a una cotización o a un proceso: admite más formatos (Office, correos) y nunca se ve por /documentos*/
+  public boolean esEvidencia() { return this == EVIDENCIA_COTIZACION || this == EVIDENCIA_PROCESO; }
 }

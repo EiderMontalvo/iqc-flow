@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import pe.com.iqc.flow.cotizaciones.SeguimientoEnProcesos.ProcesoDeCotizacion;
 import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
 import pe.com.iqc.flow.cotizaciones.domain.TipoEvidencia;
 import pe.com.iqc.flow.cotizaciones.domain.TipoServicioCotizacion;
@@ -78,13 +79,14 @@ public final class DtosCotizaciones {
       LocalDate enviadaEn, LocalDate respondidaEn, Integer diasSinRespuesta, Referencia responsable, int evidenciasFaltantes, long version) {
   }
 
+  /**procesos: los de certificación que se abrieron desde ella, uno por acreditadora*/
   public record CotizacionDetalle(UUID id, String numero, ClienteCotizacion cliente, String contactoNombre, String contactoCorreo,
       String esquemaCodigo, TipoServicioCotizacion tipoServicio, String alcance, int numeroSedes, String sedesDetalle,
       String moneda, String nombreImpuesto, BigDecimal tasaImpuesto, BigDecimal tarifaDia, BigDecimal subtotal,
       BigDecimal impuesto, BigDecimal total, BigDecimal diasAuditorTotal, int validezDias, LocalDate validaHasta,
       String condicionesPago, String notas, EstadoCotizacion estado, LocalDate fechaEmision, LocalDate enviadaEn,
       String destinatarios, LocalDate respondidaEn, String motivoRespuesta, Integer diasSinRespuesta,
-      Referencia responsable, Referencia creadoPor, List<ItemRespuesta> items, long version) {
+      Referencia responsable, Referencia creadoPor, List<ItemRespuesta> items, List<ProcesoDeCotizacion> procesos, long version) {
   }
 
   /**

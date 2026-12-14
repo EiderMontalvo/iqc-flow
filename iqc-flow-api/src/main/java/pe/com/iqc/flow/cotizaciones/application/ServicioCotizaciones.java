@@ -34,6 +34,7 @@ import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.infrastructure.Correlativos;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
+import pe.com.iqc.flow.cotizaciones.SeguimientoEnProcesos;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ClienteCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.CotizacionDetalle;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.CotizacionResumen;
@@ -79,10 +80,12 @@ public class ServicioCotizaciones {
   private final JdbcTemplate jdbc;
   private final Clock reloj;
   private final ServicioEvidencias evidencias;
+  private final SeguimientoEnProcesos procesos;
 
   public ServicioCotizaciones(CotizacionRepository cotizaciones, ConsultaClientes clientes, ServicioCatalogos catalogos,
       DirectorioUsuarios usuarios, ParametrosOrganizacion parametros, ProgramadorTareas tareas, Correlativos correlativos,
-      ActorActual actorActual, Bitacora bitacora, JdbcTemplate jdbc, Clock reloj, ServicioEvidencias evidencias) {
+      ActorActual actorActual, Bitacora bitacora, JdbcTemplate jdbc, Clock reloj, ServicioEvidencias evidencias,
+      SeguimientoEnProcesos procesos) {
     this.cotizaciones = cotizaciones;
     this.clientes = clientes;
     this.catalogos = catalogos;
@@ -95,6 +98,7 @@ public class ServicioCotizaciones {
     this.jdbc = jdbc;
     this.reloj = reloj;
     this.evidencias = evidencias;
+    this.procesos = procesos;
   }
 
   @Transactional(readOnly = true)
@@ -375,7 +379,8 @@ public class ServicioCotizaciones {
         c.getCreadoPor() == null ? null : referencia(per.get(c.getCreadoPor()), c.getCreadoPor()),
         c.getItems().stream().map(i -> new ItemRespuesta(i.getId(), i.getNormaCodigo(),
             i.getNormaCodigo() == null ? null : normas.getOrDefault(i.getNormaCodigo(), i.getNormaCodigo()), i.getEdicion(),
-            i.getDescripcion(), i.getDiasAuditor(), i.getMonto())).toList(), c.getVersion());
+            i.getDescripcion(), i.getDiasAuditor(), i.getMonto())).toList(),
+        procesos.procesos(org, List.of(c.getId())).getOrDefault(c.getId(), List.of()), c.getVersion());
   }
 
   private Map<String, String> nombresNormas() {

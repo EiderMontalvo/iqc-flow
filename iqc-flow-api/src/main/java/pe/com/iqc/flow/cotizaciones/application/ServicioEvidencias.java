@@ -31,6 +31,9 @@ import pe.com.iqc.flow.compartido.domain.RecursoNoEncontradoException;
 import pe.com.iqc.flow.compartido.domain.ReglaNegocioException;
 import pe.com.iqc.flow.compartido.seguridad.ActorActual;
 import pe.com.iqc.flow.compartido.seguridad.UsuarioAutenticado;
+import pe.com.iqc.flow.cotizaciones.ConsultaCotizaciones.EvidenciaVigente;
+import pe.com.iqc.flow.cotizaciones.SeguimientoEnProcesos;
+import pe.com.iqc.flow.cotizaciones.SeguimientoEnProcesos.ProcesoDeCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.Evidencia;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.EvidenciasCotizacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.Referencia;
@@ -59,16 +62,18 @@ public class ServicioEvidencias {
   private final RepositorioEvidencias evidencias;
   private final ServicioDocumentos documentos;
   private final DirectorioUsuarios usuarios;
+  private final SeguimientoEnProcesos procesos;
   private final ActorActual actorActual;
   private final Bitacora bitacora;
   private final Clock reloj;
 
-  public ServicioEvidencias(CotizacionRepository cotizaciones, RepositorioEvidencias evidencias, ServicioDocumentos documentos, DirectorioUsuarios usuarios, ActorActual actorActual,
+  public ServicioEvidencias(CotizacionRepository cotizaciones, RepositorioEvidencias evidencias, ServicioDocumentos documentos, DirectorioUsuarios usuarios, SeguimientoEnProcesos procesos, ActorActual actorActual,
       Bitacora bitacora, Clock reloj) {
     this.cotizaciones = cotizaciones;
     this.evidencias = evidencias;
     this.documentos = documentos;
     this.usuarios = usuarios;
+    this.procesos = procesos;
     this.actorActual = actorActual;
     this.bitacora = bitacora;
     this.reloj = reloj;
@@ -104,7 +109,9 @@ public class ServicioEvidencias {
     if (previas.stream().filter(e -> e.vigente() && e.tipo() == tipo).anyMatch(e -> documento(c, e).sha256().equals(d.sha256()))) {
       throw new ReglaNegocioException("EVIDENCIA_REPETIDA", "El archivo «" + d.nombreOriginal() + "» ya está guardado como «" + tipo.nombre() + "».");
     }
-    UUID id = evidencias.guardar(c.getOrganizacionId(), c.getId(), d.id(), tipo, descripcion == null || descripcion.isBlank() ? null : descripcion.strip(), actor.id(), reloj.instant());
+    Instant ahora = reloj.instant();
+    UUID id = evidencias.guardar(c.getOrganizacionId(), c.getId(), d.id(), tipo, descripcion == null || descripcion.isBlank() ? null : descripcion.strip(), actor.id(), ahora);
+    procesos.evidenciaAgregada(c.getOrganizacionId(), c.getId(), new EvidenciaVigente(id, tipo.name(), d.id(), actor.id(), ahora));
     bitacora.registrar(EntradaBitacora.accion("EVIDENCIA_AGREGADA").entidad(ServicioCotizaciones.ENTIDAD, c.getId())
         .estadoNuevo(Map.of("evidencia", id.toString(), "tipo", tipo.name(), "archivo", d.nombreOriginal(), "sha256", d.sha256())));
   }
@@ -124,9 +131,12 @@ public class ServicioEvidencias {
   public EvidenciasCotizacion retirar(UUID cotizacionId, UUID evidenciaId, String motivo) {
     Cotizacion c = cargar(cotizacionId);
     FilaEvidencia e = evidencia(c, evidenciaId);
-    if (!evidencias.retirar(c.getOrganizacionId(), c.getId(), evidenciaId, actorActual.requerido().id(), reloj.instant(), motivo.strip())) {
+    UUID por = actorActual.requerido().id();
+    Instant ahora = reloj.instant();
+    if (!evidencias.retirar(c.getOrganizacionId(), c.getId(), evidenciaId, por, ahora, motivo.strip())) {
       throw new ReglaNegocioException("EVIDENCIA_RETIRADA", "La evidencia ya estaba retirada.");
     }
+    procesos.evidenciaRetirada(c.getOrganizacionId(), evidenciaId, por, ahora, motivo.strip());
     bitacora.registrar(EntradaBitacora.accion("EVIDENCIA_RETIRADA").entidad(ServicioCotizaciones.ENTIDAD, c.getId()).motivo(motivo.strip())
         .estadoAnterior(Map.of("evidencia", evidenciaId.toString(), "tipo", e.tipo().name(), "archivo", documento(c, e).nombreOriginal())));
     return respuesta(c);
@@ -217,12 +227,17 @@ public class ServicioEvidencias {
   /**cuántas evidencias esperadas faltan en cada cotización, para la lista*/
   Map<UUID, Integer> faltantes(UUID org, Collection<Cotizacion> lista) {
     Map<UUID, Set<TipoEvidencia>> hay = evidencias.tiposVigentes(org, lista.stream().map(Cotizacion::getId).toList());
+    Map<UUID, List<ProcesoDeCotizacion>> abiertos = procesos.procesos(org, lista.stream().map(Cotizacion::getId).toList());
     Map<UUID, Integer> salida = new HashMap<>();
-    lista.forEach(c -> salida.put(c.getId(), faltan(c.getEstado(), hay.getOrDefault(c.getId(), Set.of())).size()));
+    lista.forEach(c -> salida.put(c.getId(), faltan(c.getEstado(), hay.getOrDefault(c.getId(), Set.of()), abiertos.get(c.getId())).size()));
     return salida;
   }
 
-  private static List<TipoEvidencia> faltan(EstadoCotizacion estado, Set<TipoEvidencia> hay) { return TipoEvidencia.esperadasEn(estado).stream().filter(t -> !hay.contains(t)).toList(); }
+  /**con el proceso abierto, el contrato se sigue allí y aquí ya no se echa en falta*/
+  private static List<TipoEvidencia> faltan(EstadoCotizacion estado, Set<TipoEvidencia> hay, List<ProcesoDeCotizacion> procesos) {
+    boolean contratoAparte = procesos != null && procesos.stream().anyMatch(ProcesoDeCotizacion::llevaContrato);
+    return TipoEvidencia.esperadasEn(estado).stream().filter(t -> !hay.contains(t) && !(contratoAparte && t == TipoEvidencia.CONTRATO)).toList();
+  }
 
   private EvidenciasCotizacion respuesta(Cotizacion c) {
     List<FilaEvidencia> filas = evidencias.listar(c.getOrganizacionId(), c.getId());
@@ -239,7 +254,7 @@ public class ServicioEvidencias {
       salida.add(new Evidencia(e.id(), e.tipo(), d.nombreOriginal(), d.tipoContenido(), d.tamanoBytes(), d.sha256(), e.descripcion(), persona(nombres, e.subidaPor()), e.subidaEn(),
           e.vigente() ? null : persona(nombres, e.retiradaPor()), e.retiradaEn(), e.motivoRetiro()));
     }
-    return new EvidenciasCotizacion(salida, faltan(c.getEstado(), hay));
+    return new EvidenciasCotizacion(salida, faltan(c.getEstado(), hay, procesos.procesos(c.getOrganizacionId(), List.of(c.getId())).get(c.getId())));
   }
 
   private static Referencia persona(Map<UUID, UsuarioResumen> nombres, UUID id) {

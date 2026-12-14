@@ -207,3 +207,24 @@
   - **Salto en la numeración:** el número no se reutiliza. La bitácora (`COTIZACION_ELIMINADA`) guarda número, cliente, total y evidencias quitadas, para explicar el salto ante una auditoría.
   - **Tarjetas:** Borradores, Enviadas, Sin respuesta y Aceptadas; las cuatro filtran la lista y cuentan lo mismo que ella muestra (antes «Aceptadas este mes» filtraba todas las aceptadas, y «Conversión» no filtraba: pasó al detalle de Aceptadas). `GET /cotizaciones/resumen` agrega `porEstado`.
   - **Filtro de estado:** solo los estados con cotizaciones, con su número, como en Certificados.
+- ADR-065: Tablero de procesos de certificación (14/12/2026, V33, módulo `procesos`). Pedido del usuario: ver por empresa, normas y acreditadora en qué paso está cada certificación, desde la solicitud hasta IQC Core y el IAF. Detalle del flujo en [propuesta-tablero-procesos.md](propuesta-tablero-procesos.md).
+  - **Módulo propio, no una ampliación del expediente** (la propuesta decía lo contrario). El expediente empieza en la planificación, exige auditores y fechas para avanzar y todos los de producción son históricos. El tablero debe admitir pasos anteriores, procesos ya empezados y datos incompletos. Contrapartida: un proceso y un expediente no están enlazados, y la decisión registrada en el tablero no emite el certificado.
+  - **Un proceso = una empresa + una acreditadora,** con una o varias normas. Un índice único impide repetir una norma en dos procesos abiertos con la misma acreditadora.
+  - **Recorridos en `domain/Recorrido`:** SAE (10 pasos), SAE vigilancia (7, termina en carta de continuidad, sin certificado nuevo) e India (8). INACAL no se ofrece. La vigilancia con India tampoco, hasta que se confirme su recorrido.
+  - **Avisa, no bloquea.** Avanzar con documentos pendientes pide un motivo, que queda en el historial. Solo bloquean los pagos (para entregar) y la decisión (permiso `decisiones:registrar`; una desfavorable cierra el proceso).
+  - **Procesos ya en marcha:** se registran en su paso actual; los anteriores quedan como «Hecho antes de registrarlo aquí», sin inventar fechas.
+  - **Publicación:** IQC Core se marca sola con un certificado emitido y publicado de esa norma, con fecha de emisión desde el inicio del proceso. El IAF se marca a mano por norma, con fecha y enlace.
+  - **Catálogo de formatos** (código, versión y área) editable con `organizacion:configurar`. Una versión nueva llega solo a lo pendiente: lo ya enviado o recibido conserva la que se usó.
+  - **Archivos** en la categoría `EVIDENCIA_PROCESO`, con las reglas de las evidencias de cotizaciones (ADR-060): se retiran con motivo, no se borran, y no salen por `/documentos`.
+  - **Límite conocido:** los 5 días útiles del informe de fase 2 no descuentan feriados.
+  - **Despliegue:** respaldo de la base, API (aplica V33) y después el panel.
+- ADR-066: Un proceso nace de la cotización aceptada (14/12/2026, V34). Aprobado por el usuario para no registrar dos veces la empresa, las normas y los archivos. Era de la etapa 2 de la propuesta.
+  - **Flujo:** Cotizaciones (hasta que el cliente acepta) → «Abrir proceso» → Procesos (contrato, auditoría, decisión, entrega) → Certificados. Cada ficha enlaza con la otra (`/procesos?abrir=<id>`, `/cotizaciones?abrir=<id>`).
+  - **Un proceso por acreditadora:** una cotización con ISO 37001 e ISO 9001 abre dos, SAE e India. Solo admite normas cotizadas, y cada una va en un proceso; si se cancela, queda libre.
+  - **Empieza en el paso siguiente a la solicitud,** editable al abrirlo. Los documentos de la solicitud que falten siguen pendientes.
+  - **Archivos:** son los mismos de la cotización, sin duplicarlos. `procesos_catalogo.evidencias` dice a qué formato va cada tipo. Lo que se agrega o se retira después en la cotización pasa a sus procesos abiertos. Al revés no: lo subido al proceso se queda en él.
+  - **Lo que firma el cliente llega pendiente:** una aceptación por correo no es un formato firmado; lo confirma una persona. El cálculo de días llega listo.
+  - **Precios:** quien no tiene `cotizaciones:leer` (Operaciones, Jefatura técnica, Certificados) ve que existen la propuesta, la respuesta y el contrato, pero no los descarga. Sí la solicitud y el cálculo de días. Un contrato subido directamente al proceso lo ve todo el que lo gestiona.
+  - **El contrato se pide una vez:** con un proceso SAE abierto, la cotización deja de echarlo en falta.
+  - **Dependencias:** `procesos` usa `ConsultaCotizaciones`; `cotizaciones` avisa por el puerto `SeguimientoEnProcesos`, que implementa `procesos`, para no crear un ciclo.
+  - **Despliegue:** API (V33 y V34) antes que el panel.

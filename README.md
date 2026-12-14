@@ -310,6 +310,20 @@ Los errores siguen RFC 9457 (`application/problem+json`) con `codigo` estable e 
 - `iqc.encuestas.dias-para-responder` (45) y `iqc.encuestas.url-portal` (solo para pruebas; vacío: el portal de consultas del país).
 - Ejemplos: `docs/api/http/encuestas.http`.
 
+### Procesos de certificación (V33 y V34)
+
+| Método y ruta (`/api/v1/procesos`) | Permiso |
+|---|---|
+| `GET /` (`abiertos`), `/opciones`, `/certificados`, `/{id}`, `/{id}/archivos/{aid}/contenido`, `/catalogo` | `procesos:leer` |
+| `POST /`, `PUT /{id}`, `PUT /{id}/espera`, `POST /{id}/avance`, `/retroceso`, `/cancelacion`, `/reapertura` | `procesos:gestionar` |
+| `POST /{id}/documentos`, `/{id}/documentos/{fid}` (multipart), `/{id}/archivos/{aid}/retiro` | `procesos:gestionar` |
+| `PUT /{id}/pagos/{n}`, `PUT /{id}/normas/{norma}/iaf` | `procesos:gestionar` |
+| `PUT /catalogo/{id}` | `organizacion:configurar` |
+
+- `POST /` con `cotizacionId` lo abre desde una cotización aceptada y trae sus archivos; exige además `cotizaciones:leer` (ADR-066).
+- Completar el paso de decisión exige además `decisiones:registrar`.
+- Los pasos de cada acreditadora están en `procesos/domain/Recorrido`; los formatos, en la tabla `procesos_catalogo`. Decisiones en ADR-065.
+
 ### Cartas a clientes (V21)
 
 | Método y ruta | Permiso |

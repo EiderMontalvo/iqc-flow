@@ -64,7 +64,7 @@ public class GestorDocumentos implements ServicioDocumentos {
   @Transactional
   @PreAuthorize("hasAuthority('documentos:subir')")
   public DocumentoReferencia subir(CategoriaDocumento categoria, String nombreOriginal, byte[] contenido) {
-    if (categoria == CategoriaDocumento.EVIDENCIA_COTIZACION) throw new ReglaNegocioException("CATEGORIA_DOCUMENTO", "Las evidencias se suben desde su cotización.");
+    if (categoria.esEvidencia()) throw new ReglaNegocioException("CATEGORIA_DOCUMENTO", "Las evidencias se suben desde su cotización o su proceso.");
     return guardar(categoria, nombreOriginal, contenido);
   }
 
@@ -84,7 +84,7 @@ public class GestorDocumentos implements ServicioDocumentos {
       throw new ReglaNegocioException("ARCHIVO_MUY_GRANDE",
           "El archivo supera el máximo de " + propiedades.tamanoMaximo().toMegabytes() + " MB.");
     }
-    FormatoArchivo tipo = categoria == CategoriaDocumento.EVIDENCIA_COTIZACION
+    FormatoArchivo tipo = categoria.esEvidencia()
         ? FormatoArchivo.evidencia(nombreOriginal, contenido).orElseThrow(() -> new ReglaNegocioException("FORMATO_NO_ADMITIDO",
             "Formato no admitido. Sube PDF, imágenes, Word, Excel, PowerPoint, correos (.eml, .msg) o texto."))
         : FormatoArchivo.estricto(contenido).orElseThrow(() -> new ReglaNegocioException("FORMATO_NO_ADMITIDO", "Solo se admiten archivos PDF, PNG o JPEG."));
@@ -155,8 +155,8 @@ public class GestorDocumentos implements ServicioDocumentos {
     Documento documento = documentos.findByIdAndOrganizacionId(id, actorActual.requerido().organizacionId())
         .orElseThrow(() -> new RecursoNoEncontradoException("Documento", id));
     // La firma de una persona no se descarga nunca: solo la usa el sistema al generar cartas (leerContenido)
-    // y una evidencia solo se baja desde su cotización: lleva precios que no ve quien solo lee expedientes
-    if (documento.getCategoria() == CategoriaDocumento.FIRMA_USUARIO || documento.getCategoria() == CategoriaDocumento.EVIDENCIA_COTIZACION) throw new RecursoNoEncontradoException("Documento", id);
+    // y una evidencia solo se baja desde su cotización o su proceso: lleva precios que no ve quien solo lee expedientes
+    if (documento.getCategoria() == CategoriaDocumento.FIRMA_USUARIO || documento.getCategoria().esEvidencia()) throw new RecursoNoEncontradoException("Documento", id);
     // Quien solo lee certificados (rol Certificados) ve sus PDF y los logos de marca, nunca actas, declaraciones
     // ni otros documentos de expedientes; se responde como inexistente para no revelar que existe
     if (!lecturaCompleta() && !CATEGORIAS_CERTIFICADOS.contains(documento.getCategoria())) {
