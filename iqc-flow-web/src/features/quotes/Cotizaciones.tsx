@@ -21,11 +21,13 @@ const ORDEN: QuoteState[] = ['BORRADOR', 'ENVIADA', 'ACEPTADA', 'RECHAZADA', 'AN
  * cuentan lo mismo que ella muestra (10/12/2026): Borradores, Enviadas, Sin respuesta y Aceptadas; la conversión va en el detalle
  * de Aceptadas. El filtro de estado ofrece solo los estados que tienen cotizaciones, con su número, como en Certificados.
  */
-export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGestionar: boolean; puedeCrearClientes: boolean }) {
+export function Cotizaciones({ puedeGestionar, puedeCrearClientes, puedeAbrirProceso, abrirId, verProceso }: {
+  puedeGestionar: boolean; puedeCrearClientes: boolean; puedeAbrirProceso: boolean; /** la que pide la dirección (p. ej. desde su proceso) */ abrirId?: string; verProceso: (id: string) => void;
+}) {
   const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [filtro, setFiltro] = useState<Filtro>('');
   const [pagina, setPagina] = useState(0), [recarga, setRecarga] = useState(0);
   const [datos, setDatos] = useState<Page<QuoteSummary> | null>(null), [cifras, setCifras] = useState<QuoteCounts | null>(null);
-  const [abierta, setAbierta] = useState<string | null>(null), [avisoAbierta, setAvisoAbierta] = useState<string>();
+  const [abierta, setAbierta] = useState<string | null>(abrirId ?? null), [avisoAbierta, setAvisoAbierta] = useState<string>();
   const [creando, setCreando] = useState(false), [error, setError] = useState(''), [hecho, setHecho] = useState('');
   /** Abre un detalle; `aviso` se muestra al abrirlo (p. ej. de dónde salió la cotización nueva) */
   const abrir = (id: string | null, aviso?: string) => { setAbierta(id); setAvisoAbierta(aviso); };
@@ -89,7 +91,7 @@ export function Cotizaciones({ puedeGestionar, puedeCrearClientes }: { puedeGest
 
     {creando && <NuevaCotizacion puedeCrearClientes={puedeCrearClientes} alCerrar={() => setCreando(false)}
       alGuardar={q => { setCreando(false); recargar(); abrir(q.id); }} />}
-    {abierta && <DetalleCotizacion key={abierta} id={abierta} avisoInicial={avisoAbierta} puedeGestionar={puedeGestionar} alCerrar={() => abrir(null)} alCambiar={recargar} alAbrir={(id, aviso) => { setHecho(''); abrir(id, aviso); }}
+    {abierta && <DetalleCotizacion key={abierta} id={abierta} avisoInicial={avisoAbierta} puedeGestionar={puedeGestionar} puedeAbrirProceso={puedeAbrirProceso} verProceso={verProceso} alCerrar={() => abrir(null)} alCambiar={recargar} alAbrir={(id, aviso) => { setHecho(''); abrir(id, aviso); }}
       alEliminar={numero => { abrir(null); setHecho(`Borrador ${numero} eliminado.`); }} />}
   </div>;
 }

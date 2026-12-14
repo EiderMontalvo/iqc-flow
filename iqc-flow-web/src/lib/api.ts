@@ -186,8 +186,9 @@ export interface Quote {
   validezDias: number; validaHasta: string; condicionesPago: string | null; notas: string | null; estado: QuoteState; fechaEmision: string;
   enviadaEn: string | null; destinatarios: string | null; respondidaEn: string | null; motivoRespuesta: string | null;
   diasSinRespuesta: number | null; responsable: { id: string; nombre: string }; creadoPor: { id: string; nombre: string } | null;
-  items: QuoteItem[]; version: number;
+  items: QuoteItem[]; /** los procesos que se abrieron desde ella, uno por acreditadora */ procesos: QuoteProcess[]; version: number;
 }
+export interface QuoteProcess { id: string; esquema: string; acreditadora: string; estado: ProcessState; paso: string; normas: string[]; llevaContrato: boolean }
 export type EvidenceType = 'SOLICITUD' | 'CALCULO_DIAS' | 'PROPUESTA' | 'RESPUESTA' | 'CONTRATO' | 'OTRO';
 export interface QuoteEvidence {
   id: string; tipo: EvidenceType; nombre: string; tipoContenido: string; tamano: number; sha256: string; descripcion: string | null;
@@ -246,6 +247,46 @@ export interface LetterRequest {
   tipo: LetterType; clienteId: string; certificadoIds: string[]; fecha: string | null; ciudad: string | null; firmanteId: string | null;
   tipoServicio: string | null; etapa: string | null; alcance: string | null; asunto: string | null; cuerpo: string | null;
 }
+/** Tablero de procesos de certificación (ADR-065): de la solicitud al IAF, por empresa y acreditadora */
+export type ProcessType = 'INICIAL' | 'VIGILANCIA_1' | 'VIGILANCIA_2' | 'RENOVACION';
+export type ProcessState = 'ABIERTO' | 'TERMINADO' | 'RECHAZADO' | 'CANCELADO';
+export type ProcessArea = 'COMERCIAL' | 'OPERACIONES' | 'JEFATURA_TECNICA' | 'CERTIFICADOS' | 'ADMINISTRACION' | 'CLIENTE' | 'INDIA';
+export type StepState = 'PENDIENTE' | 'ACTUAL' | 'HECHO' | 'OMITIDO';
+export type FormState = 'PENDIENTE' | 'ENVIADO' | 'LISTO' | 'NO_APLICA';
+export interface ProcessStandard {
+  codigo: string; nombre: string; edicion: string; designacion: string;
+  /** Cuándo se publicó en IQC Core el certificado de este proceso (lo detecta la API) y cuándo se subió al IAF (a mano) */
+  iqcCoreEn: string | null; certificado: string | null; iafEn: string | null; iafEnlace: string | null;
+}
+export interface ProcessDeadline { texto: string; fecha: string }
+export interface ProcessSummary {
+  id: string; cliente: { id: string; nombre: string; documento: string | null; codigoPais: string | null }; esquema: string; esquemaNombre: string; tipo: ProcessType; tipoNombre: string;
+  estado: ProcessState; normas: ProcessStandard[]; paso: string; pasoNombre: string; posicion: number; total: number; pasoDesde: string; dias: number; esperaA: ProcessArea; esperaNombre: string;
+  faltantes: number; pagosPendientes: number; pagoAtrasado: boolean; plazo: ProcessDeadline | null; atrasado: boolean; iniciadoEn: string; cerradoEn: string | null; motivoCierre: string | null;
+}
+export interface ProcessFile { id: string; nombre: string; tamano: number; subidoPor: string; subidoEn: string; retiradoPor: string | null; retiradoEn: string | null; motivoRetiro: string | null;
+  deCotizacion: boolean; /** lleva precios y esta persona no puede ver cotizaciones */ reservado: boolean }
+export interface ProcessForm {
+  id: string; codigo: string | null; nombre: string; version: string | null; firmaCliente: boolean; condicion: 'REMOTA' | 'INTEGRADA' | 'OPCIONAL' | null; estado: FormState; falta: boolean; nota: string | null;
+  actualizadoPor: string | null; actualizadoEn: string | null; archivos: ProcessFile[];
+}
+export interface ProcessStep { paso: string; nombre: string; estado: StepState; desde: string | null; hasta: string | null; hechoPor: string | null; omitible: boolean; formatos: ProcessForm[] }
+export interface ProcessPayment { numero: number; concepto: string; venceEn: string | null; /** la fecha sale de la regla de la cotización */ calculado: boolean; pagadoEn: string | null; atrasado: boolean }
+export interface ProcessDetail {
+  resumen: ProcessSummary; pasos: ProcessStep[]; pagos: ProcessPayment[]; plazos: ProcessDeadline[]; /** lo que falta para completar el paso actual */ faltan: string[];
+  /** por qué no se puede completar todavía; nulo si se puede */ bloqueo: string | null; remota: boolean; fase1En: string | null; fase2En: string | null; fase2Fin: string | null; limiteEn: string | null;
+  notas: string | null; decididoPor: string | null; decididoEn: string | null; creadoPor: string; creadoEn: string; cotizacion: { id: string; numero: string } | null; historial: { en: string; por: string; hecho: string; motivo: string | null }[];
+}
+export interface ProcessOption { codigo: string; nombre: string }
+export interface ProcessScheme {
+  codigo: string; nombre: string; tipos: { codigo: ProcessType; nombre: string; pasos: ProcessOption[] }[]; normas: { codigo: string; nombre: string; ediciones: string[] }[];
+}
+export interface ProcessOptions { esquemas: ProcessScheme[]; areas: { codigo: ProcessArea; nombre: string }[] }
+export interface ProcessCertificate { codigo: string; norma: string; edicion: string; designacion: string; expiracion: string | null; primeraVigilancia: string | null; segundaVigilancia: string | null }
+export interface CatalogForm {
+  id: string; esquema: string; esquemaNombre: string; paso: string; pasoNombre: string; tipos: ProcessType[]; codigo: string | null; nombre: string; version: string | null; firmaCliente: boolean;
+  condicion: ProcessForm['condicion']; activo: boolean;
+}
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
 
 /** Token CSRF que exige la API en toda solicitud que cambia algo (y en las vistas previas, que son POST) */
@@ -262,11 +303,12 @@ async function csrfToken(): Promise<string> {
  * - Dos GET iguales a la vez comparten la misma llamada.
  * - Si la respuesta nueva es igual a la guardada, se devuelve el mismo objeto: React no vuelve a pintar lo que no cambió.
  * - Cualquier cambio que se haga (POST, PUT, PATCH, DELETE que termina bien) vacía la caché, para no mostrar datos viejos.
- * No se guardan la sesión, el contador de notificaciones ni los correos, que se renuevan solos y tienen su propia memoria.
+ * No se guardan la sesión, el contador de notificaciones ni los correos, que se renuevan solos y tienen su propia memoria, ni los
+ *   procesos: los mueven varias áreas a la vez y hay que ver el paso real antes de avanzarlos.
  * Quien use estos datos no debe modificarlos en el sitio: son compartidos entre pantallas.
  */
 const VIGENCIA_MS = 60_000;
-const SIN_CACHE = [/^\/autenticacion\//, /^\/notificaciones\/contador/, /^\/correos\//];
+const SIN_CACHE = [/^\/autenticacion\//, /^\/notificaciones\/contador/, /^\/correos\//, /^\/procesos(\?|\/[0-9a-f-]{36}$)/];
 const guardadas = new Map<string, { en: number; texto: string; datos: unknown }>();
 const enCurso = new Map<string, Promise<unknown>>();
 /** Sube con cada vaciado: una lectura que salió antes de un cambio no se guarda al volver */
@@ -331,6 +373,31 @@ async function previewPdf(path: string, body: object, signal: AbortSignal): Prom
 }
 export const api = {
   previewPdf,
+  processes: (abiertos: boolean) => request<ProcessSummary[]>(`/procesos?abiertos=${abiertos}`),
+  process: (id: string) => request<ProcessDetail>(`/procesos/${id}`),
+  processOptions: () => request<ProcessOptions>('/procesos/opciones'),
+  processCertificates: (clienteId: string, esquema: string) => request<ProcessCertificate[]>(`/procesos/certificados?${new URLSearchParams({ clienteId, esquema })}`),
+  createProcess: (data: object) => request<ProcessDetail>('/procesos', { method: 'POST', body: JSON.stringify(data) }),
+  updateProcess: (id: string, data: object) => request<ProcessDetail>(`/procesos/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  processWaiting: (id: string, esperaA: ProcessArea) => request<ProcessDetail>(`/procesos/${id}/espera`, { method: 'PUT', body: JSON.stringify({ esperaA }) }),
+  advanceProcess: (id: string, data: { paso: string; omitir?: boolean; favorable?: boolean; motivo?: string }) => request<ProcessDetail>(`/procesos/${id}/avance`, { method: 'POST', body: JSON.stringify(data) }),
+  rewindProcess: (id: string, paso: string, motivo: string) => request<ProcessDetail>(`/procesos/${id}/retroceso`, { method: 'POST', body: JSON.stringify({ paso, motivo }) }),
+  cancelProcess: (id: string, motivo: string) => request<ProcessDetail>(`/procesos/${id}/cancelacion`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  reopenProcess: (id: string, motivo: string) => request<ProcessDetail>(`/procesos/${id}/reapertura`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  addProcessForm: (id: string, data: object) => request<ProcessDetail>(`/procesos/${id}/documentos`, { method: 'POST', body: JSON.stringify(data) }),
+  /** Cambia el estado de un documento del proceso y guarda sus archivos en la misma acción */
+  saveProcessForm: (id: string, formato: string, estado: FormState, nota: string, archivos: File[]) => {
+    const body = new FormData();
+    body.append('estado', estado); if (nota) body.append('nota', nota);
+    archivos.forEach(a => body.append('archivos', a, a.name));
+    return request<ProcessDetail>(`/procesos/${id}/documentos/${formato}`, { method: 'POST', body });
+  },
+  withdrawProcessFile: (id: string, archivo: string, motivo: string) => request<ProcessDetail>(`/procesos/${id}/archivos/${archivo}/retiro`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  processFileUrl: (id: string, archivo: string) => `${BASE}/procesos/${id}/archivos/${archivo}/contenido`,
+  processPayment: (id: string, numero: number, data: { venceEn: string | null; pagadoEn: string | null }) => request<ProcessDetail>(`/procesos/${id}/pagos/${numero}`, { method: 'PUT', body: JSON.stringify(data) }),
+  processIaf: (id: string, norma: string, data: { en: string | null; enlace: string }) => request<ProcessDetail>(`/procesos/${id}/normas/${norma}/iaf`, { method: 'PUT', body: JSON.stringify(data) }),
+  processCatalog: () => request<CatalogForm[]>('/procesos/catalogo'),
+  updateCatalogForm: (id: string, data: object) => request<CatalogForm[]>(`/procesos/catalogo/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   mailAccounts: () => request<MailAccount[]>('/correos/estado'),
   sendTestMail: (cuenta: string, para: string) => request<void>('/correos/prueba', { method: 'POST', body: JSON.stringify({ cuenta, para }) }),
   /** Las cuentas desde las que se puede escribir: la ve quien responde correos, no solo quien configura el servidor */

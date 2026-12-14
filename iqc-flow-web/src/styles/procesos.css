@@ -1,0 +1,99 @@
+/* Tablero de procesos: lista por empresa, pista de pasos y ficha. Reutiliza las filas de evidencias y las etiquetas de cotizaciones */
+/* Con cuatro controles, la búsqueda cede ancho para que todo quepa en una línea */
+.procesos-barra .search-field { flex-basis: 180px; max-width: 300px; }
+.procesos-barra .segmentado { min-width: 200px; }
+.procesos-barra .segmentado-opcion span { min-height: 32px; }
+.tabla-procesos td { vertical-align: top; }
+.tabla-procesos tbody + tbody td { border-top: 1px solid var(--borde); }
+.tabla-procesos .celda-empresa { min-width: 180px; max-width: 280px; }
+.tabla-procesos .celda-empresa[rowspan]:not([rowspan="1"]) { cursor: default; background: var(--superficie); }
+.tabla-procesos .norma { white-space: nowrap; }
+.apagado { color: var(--texto-3); }
+.apagado svg { vertical-align: middle; }
+
+.proceso-avance { display: grid; gap: 4px; min-width: 170px; }
+.proceso-avance small { color: var(--texto-2); font-size: var(--tam-xs); }
+.proceso-pista { display: flex; gap: 2px; max-width: 200px; }
+.proceso-pista i { flex: 1; height: 5px; border-radius: 2px; background: var(--borde); }
+.proceso-pista i.hecho { background: color-mix(in srgb, var(--accion) 45%, var(--superficie)); }
+.proceso-pista i.actual { background: var(--accion); }
+.proceso-plazo { display: grid; gap: 2px; }
+.proceso-plazo small { color: var(--texto-2); }
+.proceso-plazo.mal > span { color: var(--mal); font-weight: 600; }
+.proceso-publicado { display: inline-flex; align-items: center; gap: var(--e1); color: var(--ok); font-weight: 600; }
+
+.campo-normas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2) var(--e5); margin: 0; padding: 0; border: 0; min-width: 0; }
+.campo-normas legend { margin-bottom: var(--e2); padding: 0; color: var(--texto-suave); font-size: var(--tam-sm); font-weight: 600; }
+.campo-normas > div { display: flex; align-items: center; gap: var(--e2); min-height: 38px; }
+.campo-normas select { width: auto; }
+.campo-normas .field-error { flex-basis: 100%; }
+
+.proceso-plazos { display: grid; gap: var(--e2); margin: 0; padding: 0; list-style: none; }
+.proceso-plazos li { display: flex; align-items: baseline; gap: var(--e2); color: var(--texto-suave); font-size: var(--tam-sm); }
+.proceso-plazos svg { flex: none; align-self: center; color: var(--texto-3); }
+.proceso-plazos strong { margin-left: auto; color: var(--texto); font-weight: 600; white-space: nowrap; }
+.proceso-plazos .mal strong, .proceso-plazos .mal svg { color: var(--mal); }
+
+.proceso-pasos { display: grid; margin: 0; padding: 0; list-style: none; }
+.proceso-paso { position: relative; }
+/* La línea que une las marcas; termina en el último paso */
+.proceso-paso:not(:last-child)::before { content: ""; position: absolute; top: 36px; bottom: -10px; left: 13px; width: 2px; background: var(--borde); }
+.proceso-paso.hecho:not(:last-child)::before, .proceso-paso.omitido:not(:last-child)::before { background: color-mix(in srgb, var(--accion) 45%, var(--superficie)); }
+.proceso-paso summary { display: flex; align-items: center; gap: var(--e3); min-height: 48px; padding: var(--e1) var(--e2) var(--e1) 0; border-radius: var(--radio-sm); cursor: pointer; list-style: none; }
+.proceso-paso summary::-webkit-details-marker { display: none; }
+.proceso-paso summary:hover .paso-nombre strong { color: var(--enlace); }
+.proceso-paso summary:focus-visible { outline: 2px solid var(--foco); outline-offset: 1px; }
+.paso-marca { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--borde-fuerte); border-radius: 50%; background: var(--superficie); color: var(--texto-2); font-size: var(--tam-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hecho .paso-marca { border-color: var(--accion); color: var(--accion); }
+.actual .paso-marca { border-color: var(--accion); background: var(--accion); color: var(--superficie); }
+.paso-nombre { display: grid; min-width: 0; margin-right: auto; }
+.paso-nombre strong { color: var(--texto); font-size: var(--tam-md); font-weight: 600; }
+.pendiente .paso-nombre strong, .omitido .paso-nombre strong { color: var(--texto-2); font-weight: 500; }
+.paso-nombre small { color: var(--texto-2); font-size: var(--tam-xs); }
+.paso-cuenta { color: var(--texto-2); font-size: var(--tam-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.paso-cuenta.falta { color: var(--alerta); font-weight: 600; }
+.paso-flecha { flex: none; color: var(--texto-3); transition: transform var(--rapido) var(--salida); }
+details[open] > summary .paso-flecha { transform: rotate(90deg); }
+.paso-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e3); padding: var(--e1) 0 var(--e5) 40px; }
+
+.documento-nombre { color: var(--texto); font-size: var(--tam-md); font-weight: 500; }
+.documento-estado { flex: none; display: flex !important; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--e1) var(--e3) !important; }
+/* Dentro de la ficha, las etiquetas toman el color del estado */
+.documento-estado .cert-tag, .ficha-datos .cert-tag, .tabla-procesos .cert-tag { color: var(--tinta); }
+.ficha-datos dt label { color: inherit; font: inherit; }
+.ficha-seccion > .evidencias-lista:has(.documento-nombre) > li:last-child { padding-bottom: 0; border-bottom: 0; }
+.documento-archivos { display: grid; gap: var(--e2); margin: 0; padding: 0; list-style: none; }
+.documento-archivos li { display: grid; gap: var(--e2); padding-left: var(--e3); border-left: 2px solid var(--borde); }
+.documento-formulario { padding: var(--e4); border-radius: var(--radio); background: var(--superficie-2); }
+.pago-accion { display: grid; justify-items: start; gap: var(--e2); }
+.pago-accion label { width: 100%; }
+.publicacion { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e3); }
+.publicacion > div { display: grid; align-content: start; gap: 2px; }
+.publicacion dt { color: var(--texto-2); font-size: var(--tam-sm); }
+.publicacion dd { display: grid; justify-items: start; gap: 2px; font-size: var(--tam-md); }
+.publicacion dd a { color: var(--enlace); }
+.publicacion small { color: var(--texto-2); overflow-wrap: anywhere; }
+.proceso-faltan { display: grid; gap: var(--e2); font-size: var(--tam-sm); }
+.proceso-faltan p { display: flex; align-items: center; gap: var(--e2); color: var(--alerta); font-weight: 600; }
+.proceso-faltan ul { margin: 0; padding-left: var(--e6); color: var(--texto-suave); }
+
+@media (max-width: 760px) {
+  .procesos-barra .search-field { flex-basis: 100%; max-width: none; }
+  .procesos-barra .campo { flex: 1 1 100%; }
+  .paso-cuerpo { padding-left: 0; }
+  /* Con el contenido a todo el ancho, la línea lo cruzaría */
+  .proceso-paso:has(details[open])::before { display: none; }
+  .documento .evidencia-fila { flex-wrap: wrap; gap: var(--e2); }
+  .documento-formulario .segmentado { flex-wrap: wrap; }
+  .documento-formulario .segmentado-opcion { flex: 1 1 45%; }
+  .publicacion { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .paso-flecha { transition: none; } }
+
+/* En la cotización: los procesos que abrió */
+.cotizacion-procesos { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--borde-suave); }
+.cotizacion-procesos li { display: flex; align-items: center; justify-content: space-between; gap: var(--e4); padding: var(--e3) 0; border-bottom: 1px solid var(--borde-suave); }
+.cotizacion-procesos li > div { display: grid; gap: 2px; min-width: 0; }
+.cotizacion-procesos strong { color: var(--texto); font-size: var(--tam-md); font-weight: 600; }
+.cotizacion-procesos small { color: var(--texto-2); font-size: var(--tam-xs); }
+.cotizacion-procesos button { flex: none; }

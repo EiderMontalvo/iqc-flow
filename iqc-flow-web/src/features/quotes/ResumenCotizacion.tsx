@@ -1,9 +1,10 @@
 import type { Quote } from '../../lib/api';
 import { day } from '../../lib/format';
+import { ProcesosCotizacion } from './ProcesosCotizacion';
 import { EstadoCotizacion, dinero } from './textos';
 
 /** Pestaña «Resumen» del detalle: a quién va, qué se cotiza y en qué condiciones. Bloques separados por filetes, sin cajas */
-export function ResumenCotizacion({ q }: { q: Quote }) {
+export function ResumenCotizacion({ q, verProceso }: { q: Quote; verProceso: (id: string) => void }) {
   return <div className="detail-body ficha">
     <section className="ficha-titular" aria-label="Cliente">
       <div className="ficha-estado"><EstadoCotizacion estado={q.estado} dias={q.diasSinRespuesta} /><span>Responsable: {q.responsable.nombre}</span></div>
@@ -11,6 +12,7 @@ export function ResumenCotizacion({ q }: { q: Quote }) {
       <p>{[q.cliente.numeroDocumento ? `${q.cliente.tipoDocumento || 'Documento'} ${q.cliente.numeroDocumento}` : null, q.contactoNombre, q.contactoCorreo].filter(Boolean).join(' · ')}</p>
     </section>
 
+    <ProcesosCotizacion q={q} alVer={verProceso} />
     <section className="ficha-seccion"><h3>Normas y montos</h3>
       <div className="table-wrap cot-montos"><table className="cot-tabla">
         <thead><tr><th>Concepto</th><th className="num">Días auditor</th><th className="num">Monto</th></tr></thead>

@@ -80,6 +80,14 @@ Pantalla `features/satisfaccion/` (permiso `encuestas:leer`; crear, enviar y anu
 - **Requiere atención:** alguna nota de 1 o 2, o recomendación de 6 o menos. La API crea una tarea de llamada a quien la envió.
 - **Una respuesta no se edita ni se borra.** Solo se anulan, con motivo, las que no tienen respuesta.
 
+## Procesos de certificación
+
+Pantalla `features/procesos/` (permiso `procesos:leer`; cambios con `procesos:gestionar`; ADR-065).
+- **Lista** agrupada por empresa: acreditadora, normas, paso, a quién se espera, próximo plazo, IQC Core e IAF. Las tarjetas filtran la lista.
+- **Ficha** en tres pestañas: pasos y documentos, pagos y publicación, e historial.
+- **Desde una cotización aceptada:** «Abrir proceso» usa el mismo `NuevoProceso.tsx`, ya completado (`cotizacion.ts`; ADR-066).
+- **«Formatos»** (`CatalogoFormatos.tsx`) edita códigos y versiones; solo la ve quien tiene `organizacion:configurar`.
+
 ## Datos de SUNAT para completar formularios
 
 La API consulta el padrón de SUNAT (`GET /api/v1/padron/ruc/{ruc}` y `/padron/dni/{dni}`, módulo `padron`, con caché de 12 h y tiempo límite de 8 s; el navegador no puede llamarlo directo porque SUNAT no tiene CORS). Se usa en:
