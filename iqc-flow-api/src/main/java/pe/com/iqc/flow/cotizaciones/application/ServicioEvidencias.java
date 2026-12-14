@@ -116,6 +116,9 @@ public class ServicioEvidencias {
     }
   }
 
+  /**al eliminar un borrador: quita sus vínculos de evidencia (los archivos quedan: una copia puede compartirlos). Devuelve cuántos*/
+  int quitarDeBorrador(Cotizacion borrador) { return evidencias.quitarTodas(borrador.getOrganizacionId(), borrador.getId()); }
+
   @Transactional
   @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
   public EvidenciasCotizacion retirar(UUID cotizacionId, UUID evidenciaId, String motivo) {

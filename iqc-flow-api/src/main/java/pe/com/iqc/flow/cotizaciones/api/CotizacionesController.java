@@ -17,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,6 +37,7 @@ import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ResumenCotizaci
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudAnulacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCorreccion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCotizacion;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEliminacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEnvio;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespuesta;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRetiro;
@@ -154,6 +156,11 @@ public class CotizacionesController {
 
   @PostMapping("/{id}/anulacion")
   public CotizacionDetalle anular(@PathVariable UUID id, @Valid @RequestBody SolicitudAnulacion s) { return servicio.anular(id, s); }
+
+  @DeleteMapping("/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Operation(summary = "Elimina un borrador (nunca enviado). Una enviada se anula")
+  public void eliminar(@PathVariable UUID id, @RequestParam long version) { servicio.eliminar(id, new SolicitudEliminacion(version)); }
 
   @PostMapping("/{id}/duplicado")
   @ResponseStatus(HttpStatus.CREATED)

@@ -43,6 +43,11 @@ public class RepositorioEvidencias {
         .list().stream().sorted(java.util.Comparator.comparing(FilaEvidencia::tipo)).toList();
   }
 
+  /**solo para eliminar un borrador (ServicioCotizaciones.eliminar): las evidencias de una cotización viva no se borran, se retiran*/
+  public int quitarTodas(UUID org, UUID cotizacionId) {
+    return jdbc.sql("DELETE FROM cotizaciones_evidencias WHERE organizacion_id = :org AND cotizacion_id = :id").param("org", org).param("id", cotizacionId).update();
+  }
+
   /**verdadero si estaba vigente: dos retiros a la vez no se pisan*/
   public boolean retirar(UUID org, UUID cotizacionId, UUID evidenciaId, UUID por, Instant en, String motivo) {
     return jdbc.sql("""

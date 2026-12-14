@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import pe.com.iqc.flow.cotizaciones.domain.EstadoCotizacion;
 import pe.com.iqc.flow.cotizaciones.domain.TipoEvidencia;
@@ -86,8 +87,14 @@ public final class DtosCotizaciones {
       Referencia responsable, Referencia creadoPor, List<ItemRespuesta> items, long version) {
   }
 
-  /**cifras de la cabecera de la pantalla; conversión = aceptadas / (aceptadas + rechazadas) de los últimos 12 meses*/
+  /**
+   * cifras de la cabecera de la pantalla; conversión = aceptadas / (aceptadas + rechazadas) de los últimos 12 meses;
+   * porEstado cuenta todas las de cada estado (las tarjetas y el filtro muestran lo mismo que la lista)
+   */
   public record ResumenCotizaciones(long borradores, long enviadas, long enviadasSinRespuesta, long aceptadasMes,
-      long emitidasMes, Integer conversion12Meses, int diasSinRespuesta) {
+      long emitidasMes, Integer conversion12Meses, int diasSinRespuesta, Map<EstadoCotizacion, Long> porEstado) {
+  }
+
+  public record SolicitudEliminacion(long version) {
   }
 }

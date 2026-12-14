@@ -2,6 +2,7 @@ package pe.com.iqc.flow.cotizaciones;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -206,6 +207,33 @@ class CotizacionesIT extends PruebaIntegracion {
     assertThat(nombres).containsExactly("4. Respuesta del cliente/01 Acepta.eml", "Índice COT-" + LocalDate.now().getYear() + "-0001.xlsx");
     assertThat(contarBitacora("EVIDENCIA_AGREGADA", "EXITO")).isEqualTo(2);
     assertThat(contarBitacora("EVIDENCIA_RETIRADA", "EXITO")).isEqualTo(1);
+  }
+
+  @Test
+  void soloUnBorradorSeEliminaYLaBitacoraExplicaElNumeroQueFalta() throws Exception {
+    String borrador = JsonPath.read(enviar(post("/api/v1/cotizaciones"), comercial, cuerpo("5400", null), 201), "$.id"), base = "/api/v1/cotizaciones/" + borrador;
+    subir(base + "/evidencias", comercial, 201, "SOLICITUD", "solicitud.pdf", PDF);
+    long documentos = jdbc.queryForObject("SELECT count(*) FROM documentos", Long.class);
+    String enviada = JsonPath.read(enviar(post("/api/v1/cotizaciones"), comercial, cuerpo("3000", null), 201), "$.id");
+    enviar(post("/api/v1/cotizaciones/" + enviada + "/envio"), comercial, "{\"fecha\": \"" + LocalDate.now() + "\", \"version\": 0}", 200);
+    mvc.perform(get("/api/v1/cotizaciones/resumen").session(comercial))
+        .andExpect(jsonPath("$.porEstado.BORRADOR").value(1)).andExpect(jsonPath("$.porEstado.ENVIADA").value(1)).andExpect(jsonPath("$.porEstado.ACEPTADA").doesNotExist());
+
+    // Una enviada se anula, no se elimina; quien no gestiona no elimina; con una versión vieja tampoco
+    enviar(delete("/api/v1/cotizaciones/" + enviada).param("version", "1"), comercial, "", 422);
+    enviar(delete(base).param("version", "0"), operaciones, "", 403);
+    enviar(delete(base).param("version", "7"), comercial, "", 409);
+
+    enviar(delete(base).param("version", "0"), comercial, "", 204);
+    enviar(get(base), comercial, "", 404);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM cotizaciones_evidencias WHERE cotizacion_id = ?::uuid", Long.class, borrador)).isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM cotizaciones_items WHERE cotizacion_id = ?::uuid", Long.class, borrador)).isZero();
+    // El archivo se conserva: una copia de la cotización podría compartirlo
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM documentos", Long.class)).isEqualTo(documentos);
+    assertThat(contarBitacora("COTIZACION_ELIMINADA", "EXITO")).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT estado_anterior->>'numero' FROM bitacora WHERE accion = 'COTIZACION_ELIMINADA'", String.class))
+        .isEqualTo("COT-" + LocalDate.now().getYear() + "-0001");
+    mvc.perform(get("/api/v1/cotizaciones/resumen").session(comercial)).andExpect(jsonPath("$.borradores").value(0));
   }
 
   private String enviar(MockHttpServletRequestBuilder solicitud, MockHttpSession sesion, String cuerpo, int esperado) throws Exception {

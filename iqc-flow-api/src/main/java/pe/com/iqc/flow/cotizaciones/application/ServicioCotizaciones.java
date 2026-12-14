@@ -43,6 +43,7 @@ import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.ResumenCotizaci
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudAnulacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCorreccion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudCotizacion;
+import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEliminacion;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudEnvio;
 import pe.com.iqc.flow.cotizaciones.application.DtosCotizaciones.SolicitudRespuesta;
 import pe.com.iqc.flow.cotizaciones.domain.Cotizacion;
@@ -149,8 +150,11 @@ public class ServicioCotizaciones {
         (rs, i) -> new Long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), rs.getLong(6), rs.getLong(7)},
         hoy.minusDays(dias), inicioMes, inicioMes, haceUnAnio, haceUnAnio, org);
     long respondidas = n[5] + n[6];
+    Map<EstadoCotizacion, Long> porEstado = new java.util.EnumMap<>(EstadoCotizacion.class);
+    jdbc.query("SELECT estado, count(*) FROM cotizaciones WHERE organizacion_id = ? GROUP BY estado",
+        rs -> { porEstado.put(EstadoCotizacion.valueOf(rs.getString(1)), rs.getLong(2)); }, org);
     return new ResumenCotizaciones(n[0], n[1], n[2], n[3], n[4],
-        respondidas == 0 ? null : (int) Math.round(n[5] * 100.0 / respondidas), dias);
+        respondidas == 0 ? null : (int) Math.round(n[5] * 100.0 / respondidas), dias, porEstado);
   }
 
   @Transactional
@@ -278,6 +282,27 @@ public class ServicioCotizaciones {
     tareas.cancelarTareaAutomatica(c.getOrganizacionId(), claveRecordatorio(c.getId()), "Cotización anulada");
     bitacora.registrar(EntradaBitacora.accion("COTIZACION_ANULADA").entidad(ENTIDAD, c.getId()).motivo(s.motivo().trim()));
     return detalle(c);
+  }
+
+  /**
+   * Elimina un borrador (nunca enviado: el cliente no lo vio). Una enviada no se elimina, se anula, para que quede constancia.
+   * Se quitan sus líneas y sus vínculos de evidencia; los archivos se conservan porque una copia puede compartirlos (ADR-062).
+   * El número queda sin usar y la bitácora dice qué cotización era, para explicar el salto en la numeración (ADR-064)
+   */
+  @Transactional
+  @PreAuthorize("hasAuthority('cotizaciones:gestionar')")
+  public void eliminar(UUID id, SolicitudEliminacion s) {
+    Cotizacion c = cargar(id);
+    version(c, s.version());
+    if (c.getEstado() != EstadoCotizacion.BORRADOR) {
+      throw new ReglaNegocioException("COTIZACION_NO_ELIMINABLE", "Solo se elimina un borrador. Una cotización enviada se anula, para que quede constancia.");
+    }
+    int quitadas = evidencias.quitarDeBorrador(c);
+    String cliente = clientes.buscar(c.getOrganizacionId(), c.getClienteId()).map(ClienteReferencia::razonSocial).orElse("");
+    bitacora.registrar(EntradaBitacora.accion("COTIZACION_ELIMINADA").entidad(ENTIDAD, c.getId())
+        .estadoAnterior(Map.of("numero", c.getNumero(), "cliente", cliente, "total", c.getTotal().toPlainString(), "evidencias", quitadas)));
+    cotizaciones.delete(c);
+    cotizaciones.flush();
   }
 
   /**días configurados por MASTER para considerar «sin respuesta» una cotización enviada*/

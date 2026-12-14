@@ -252,7 +252,8 @@ public class ServicioEncuestas {
   }
 
   private String enlace(FilaEncuesta e, ClienteReferencia c) {
-    String portal = propiedades.urlPortal().isBlank() ? marcas.marca(e.organizacionId(), c.codigoPais()).urlConsulta() : propiedades.urlPortal();
+    String propio = propiedades.portalDe(c.codigoPais());
+    String portal = propio.isBlank() ? marcas.marca(e.organizacionId(), c.codigoPais()).urlConsulta() : propio;
     return (portal.endsWith("/") ? portal : portal + "/") + "encuesta/" + e.token();
   }
 

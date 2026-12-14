@@ -179,6 +179,11 @@ iqc:
         clave: ${IQC_CONSULTAS_PA_CLAVE:${iqc.local.clave-bd:}}
         esquema: ${IQC_CONSULTAS_PA_ESQUEMA:consultas_latam}
     intervalo: PT1M
+  # Encuestas de satisfacción: portal propio por país para los enlaces (vacío: el portal de consulta de la marca).
+  # Perú: https://satisfaccion.iqcperu.com, que sirve el mismo portal de consultas con otro nombre.
+  encuestas:
+    portales:
+      PE: ${IQC_ENCUESTAS_PORTAL_PE:}
   # Portal público de consulta (Incremento 8b): lee las bases públicas con usuarios de SOLO LECTURA
   portal-consultas:
     consultas-por-minuto: 60
