@@ -233,7 +233,7 @@ export function App() {
         {current === 'overview' ? <Overview canClients={can('clientes:leer')} canTasks={can('seguimientos:leer')} canCertificates={can('certificados:leer')}
             vista={space.key} go={(s, v) => navigate(s === 'certificates' ? 'business' : s, { view: v })} />
           : current === 'cert-home' ? <CertificatesHome canManage={can('certificados:gestionar')} go={goCertificates} />
-          : current === 'business' ? <Certificates canManage={can('certificados:gestionar')} initialCountry={params.country} initialValidity={params.validity} />
+          : current === 'business' ? <Certificates canManage={can('certificados:gestionar')} canQuote={can('cotizaciones:gestionar')} initialCountry={params.country} initialValidity={params.validity} />
           : current === 'personal' ? <PersonalCertificates canManage={can('certificados:gestionar')} initialCountry={params.country} />
           : current === 'clients' ? <Clients canWrite={can('clientes:escribir')} canArchive={can('clientes:archivar')} canReadActivities={can('seguimientos:leer')} canWriteActivities={can('seguimientos:escribir')} />
           : current === 'letters' ? <Cartas puedeGenerar={can('cartas:generar')} />

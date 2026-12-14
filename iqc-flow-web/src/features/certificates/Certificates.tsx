@@ -14,6 +14,7 @@ import { Pagination } from '../../components/Pagination';
 import { SearchField } from '../../components/SearchField';
 import { CycleBar } from './CycleBar';
 import { RegistrarCertificados } from './RegistrarCertificados';
+import { CotizarRenovacion } from '../quotes/CotizarRenovacion';
 import { ErrorCampo, Obligatorio, enfocarPrimerError, vacio } from '../../components/ui/Validacion';
 import { Boton } from '../../components/ui/Boton';
 
@@ -54,7 +55,9 @@ function Alcance({ texto }: { texto: string }) {
 }
 
 /** inicial: la fila de la lista; la ficha se muestra con ella al instante y se actualiza con la respuesta de la API */
-function CertificateDetail({ id, inicial, brands, schemes, canManage, canGeneratePdf, onClose, onChanged }: {
+function CertificateDetail({ id, inicial, brands, schemes, canManage, canGeneratePdf, onQuote, onClose, onChanged }: {
+  /** Cotizar la renovación; sin permiso para cotizar, no se pasa y el botón no aparece */
+  onQuote?: (cert: Certificate) => void;
   id: string; inicial?: Certificate; brands: Brand[]; schemes: Scheme[]; canManage: boolean; canGeneratePdf: boolean; onClose: () => void; onChanged: () => void;
 }) {
   const [cert, setCert] = useState<Certificate | null>(inicial ?? null), [link, setLink] = useState<ConsultLink | null>(null);
@@ -159,7 +162,8 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
           <div><dt>Anexos</dt><dd>{cert.anexos || '—'}</dd></div>
         </>}
       </dl>
-      <section className="ficha-seccion"><h3>Ciclo de certificación</h3><CycleBar start={cert.fechaEmision} end={cert.fechaExpiracion} inactive={cert.estado !== 'EMITIDO'} detailed /></section>
+      <section className="ficha-seccion"><h3>Ciclo de certificación</h3><CycleBar start={cert.fechaEmision} end={cert.fechaExpiracion} inactive={cert.estado !== 'EMITIDO'} detailed />
+        {onQuote && (cert.estado === 'EMITIDO' || cert.estado === 'SUSPENDIDO') && <div className="acciones-pdf"><Boton variante="secundario" pequeno icono={Icono.cotizacion} onClick={() => onQuote(cert)}>Cotizar renovación</Boton></div>}</section>
       {published && <section className="ficha-seccion"><h3>Consulta pública</h3>
         <div className="ficha-qr">
           <img src={`${api.qrUrl(cert.id, true, 480)}&v=${seed}`} alt={`QR de ${cert.codigo}`} width={112} height={112} />
@@ -238,7 +242,7 @@ function CertificateDetail({ id, inicial, brands, schemes, canManage, canGenerat
   </Drawer>;
 }
 
-export function Certificates({ canManage, initialCountry = '', initialValidity = '' }: { canManage: boolean; initialCountry?: string; initialValidity?: string }) {
+export function Certificates({ canManage, canQuote = false, initialCountry = '', initialValidity = '' }: { canManage: boolean; canQuote?: boolean; initialCountry?: string; initialValidity?: string }) {
   const [text, setText] = useState(''), [debounced, setDebounced] = useState('');
   const [scheme, setScheme] = useState(''), [standard, setStandard] = useState(''), [country, setCountry] = useState(initialCountry);
   const [state, setState] = useState(initialValidity ? 'EMITIDO' : ''), [validity, setValidity] = useState(initialValidity), [page, setPage] = useState(0);
@@ -257,6 +261,7 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
     return () => { activo = false; };
   }, [refresh]);
   const [open, setOpen] = useState<string | null>(null), [registering, setRegistering] = useState(false);
+  const [quoting, setQuoting] = useState<Certificate | null>(null), [quoted, setQuoted] = useState('');
   useEffect(() => {
     api.schemes().then(setSchemes).catch(() => {}); api.standards().then(setStandards).catch(() => {}); api.brands().then(setBrands).catch(() => {}); api.tools().then(setTools).catch(() => {});
   }, []);
@@ -298,6 +303,7 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
     <div className="page-heading"><div><h1>Certificados empresariales</h1><p>Sistemas de gestión de IQC Perú e IQC LATAM, con su ciclo, su QR y su PDF.</p></div>
       <div className="heading-actions"><a className="secondary" href={api.certificateExportUrl(query)}><FileSpreadsheet size={16} aria-hidden /> Exportar</a>
         {canManage && <Boton variante="primario" onClick={() => setRegistering(true)}><Plus size={16} aria-hidden /> Registrar certificado</Boton>}</div></div>
+    {quoted && <p className="form-success" role="status"><Check size={14} aria-hidden /> Borrador {quoted} creado. Lo ves en Cotizaciones.</p>}
     <FilaCifras etiqueta="Filtrar por vigencia">
       <TarjetaCifra icono={Icono.certificadoEmpresarial} etiqueta="Todos" valor={counts?.todos} detalle="Registrados en IQC Perú e IQC LATAM" activa={!validity}
         alPulsar={() => reset(() => { setState(''); setValidity(''); })} />
@@ -343,7 +349,9 @@ export function Certificates({ canManage, initialCountry = '', initialValidity =
       {data && data.contenido.length === 0 && <div className="empty-state"><QrCode size={20} aria-hidden /><p>{filtered ? 'Ningún certificado coincide con estos filtros.' : 'Aún no hay certificados registrados.'}</p>{filtered && <Boton variante="secundario" pequeno onClick={clear}><FilterX size={14} aria-hidden /> Quitar filtros</Boton>}</div>}
       <Pagination page={page} totalPages={data?.totalPaginas || 1} total={data?.totalElementos ?? null} noun="certificados" onPage={setPage} />
     </section>
-    {open && <CertificateDetail id={open} inicial={data?.contenido.find(c => c.id === open)} brands={brands} schemes={schemes} canManage={canManage} canGeneratePdf={!!tools?.generacionPdf} onClose={() => setOpen(null)} onChanged={() => setRefresh(n => n + 1)} />}
+    {open && <CertificateDetail id={open} inicial={data?.contenido.find(c => c.id === open)} brands={brands} schemes={schemes} canManage={canManage} canGeneratePdf={!!tools?.generacionPdf}
+      onQuote={canQuote ? c => { setOpen(null); setQuoted(''); setQuoting(c); } : undefined} onClose={() => setOpen(null)} onChanged={() => setRefresh(n => n + 1)} />}
+    {quoting && <CotizarRenovacion certificado={quoting} alCerrar={() => setQuoting(null)} alGuardar={q => { setQuoting(null); setQuoted(q.numero); }} />}
     {registering && <RegistrarCertificados schemes={schemes} standards={standards} tools={tools} onClose={() => setRegistering(false)}
       onDone={first => { setRegistering(false); setRefresh(n => n + 1); if (first) setOpen(first.id); }} />}
   </div>;

@@ -40,6 +40,15 @@ análisis de la solicitud hechos, probados y desplegados en la demo. **La config
 
 ### 1.1 Qué hace
 
+- **Cotizar renovación (14/12/2026):** en la ficha de un certificado emitido o suspendido, bajo «Ciclo de certificación», para quien
+  puede gestionar cotizaciones (`features/quotes/CotizarRenovacion.tsx`, solo panel). Abre el formulario ya lleno:
+  - cliente, contacto activo (el principal o, si no hay, uno con correo), acreditación y alcance;
+  - la norma en su edición vigente más nueva (ISO 37001 → 2025) y las otras normas del cliente con la misma acreditación que vencen a
+    120 días o menos de diferencia;
+  - los certificados que se renuevan, en las notas internas.
+
+  Avisa si el cliente ya tiene una cotización en borrador o enviada, o un certificado de la misma norma que vence después.
+  Nada se guarda hasta «Crear cotización»: los días auditor y los montos se escriben a mano.
 - **Flujo de estados:** `BORRADOR` → `ENVIADA` (con fecha y destinatarios) → `ACEPTADA` o `RECHAZADA` (con motivo).
   - Se puede **anular** con motivo.
   - Solo se edita el borrador. Una enviada se **corrige**: se crea un borrador con número nuevo y la original queda anulada como «Reemplazada por COT-…». Una aceptada, rechazada o anulada se puede **cotizar de nuevo**, sin tocarla (ADR-062).

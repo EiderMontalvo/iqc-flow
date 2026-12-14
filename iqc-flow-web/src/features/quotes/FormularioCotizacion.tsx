@@ -12,7 +12,7 @@ const num = (t: string) => { const n = Number(t.replace(',', '.')); return Numbe
 
 /** Datos propuestos (p. ej. por el análisis de la solicitud del cliente) para empezar el formulario ya lleno */
 export interface PropuestaCotizacion {
-  contacto?: string; correo?: string; servicio?: QuoteService; alcance?: string; sedes?: number; detalleSedes?: string;
+  contacto?: string; correo?: string; servicio?: QuoteService; esquema?: string; alcance?: string; sedes?: number; detalleSedes?: string;
   normas?: Array<{ codigo: string; nombre: string; edicion: string | null }>; notas?: string;
 }
 
@@ -37,7 +37,7 @@ export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExter
     responsable: inicial.responsable, archivado: false, actualizadoEn: '' } : clienteExterno ?? null);
   useEffect(() => { if (clienteExterno) setCliente(clienteExterno); }, [clienteExterno]);
   const [contacto, setContacto] = useState(inicial?.contactoNombre || propuesta?.contacto || ''), [correo, setCorreo] = useState(inicial?.contactoCorreo || propuesta?.correo || '');
-  const [servicio, setServicio] = useState<QuoteService>(inicial?.tipoServicio || propuesta?.servicio || 'CERTIFICACION_INICIAL'), [esquema, setEsquema] = useState(inicial?.esquemaCodigo || '');
+  const [servicio, setServicio] = useState<QuoteService>(inicial?.tipoServicio || propuesta?.servicio || 'CERTIFICACION_INICIAL'), [esquema, setEsquema] = useState(inicial?.esquemaCodigo || propuesta?.esquema || '');
   const [alcance, setAlcance] = useState(inicial?.alcance || propuesta?.alcance || ''), [sedes, setSedes] = useState(String(inicial?.numeroSedes ?? propuesta?.sedes ?? 1)), [detalleSedes, setDetalleSedes] = useState(inicial?.sedesDetalle || propuesta?.detalleSedes || '');
   const [tarifa, setTarifa] = useState(inicial?.tarifaDia != null ? String(inicial.tarifaDia) : '');
   const [validez, setValidez] = useState(String(inicial?.validezDias ?? 30)), [condiciones, setCondiciones] = useState(inicial?.condicionesPago || ''), [notas, setNotas] = useState(inicial?.notas || propuesta?.notas || '');
@@ -66,7 +66,12 @@ export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExter
       return n;
     }));
   }
-  const descripcionDe = (l: Pick<Linea, 'norma' | 'edicion'>) => l.norma ? `${SERVICIOS[servicio]} ${designacion(l.norma, l.edicion) || normas.find(n => n.codigo === l.norma)?.nombreCorto || ''}`.trim() : '';
+  const descripcionDe = (l: Pick<Linea, 'norma' | 'edicion'>, tipo: QuoteService = servicio) => l.norma ? `${SERVICIOS[tipo]} ${designacion(l.norma, l.edicion) || normas.find(n => n.codigo === l.norma)?.nombreCorto || ''}`.trim() : '';
+  /** Al cambiar el servicio, las descripciones automáticas lo siguen; las escritas a mano no se tocan */
+  function cambiarServicio(nuevo: QuoteService) {
+    setServicio(nuevo);
+    setLineas(todas => todas.map(l => l.norma && l.descripcion === descripcionDe(l) ? { ...l, descripcion: descripcionDe(l, nuevo) } : l));
+  }
   function aplicarTarifa(valor: string) {
     setTarifa(valor);
     if (num(valor) > 0) setLineas(todas => todas.map(l => l.montoTocado || !l.dias ? l : { ...l, monto: (num(l.dias) * num(valor)).toFixed(2) }));
@@ -98,7 +103,7 @@ export function FormularioCotizacion({ inicial, propuesta, cliente: clienteExter
 
     <fieldset><legend>Servicio</legend>
       <div className="form-grid">
-        <label>Tipo de servicio<select value={servicio} onChange={e => setServicio(e.target.value as QuoteService)}>
+        <label>Tipo de servicio<select value={servicio} onChange={e => cambiarServicio(e.target.value as QuoteService)}>
           {Object.entries(SERVICIOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Acreditación<select value={esquema} onChange={e => setEsquema(e.target.value)}>
           <option value="">Sin definir</option>{esquemas.map(s => <option key={s.codigo} value={s.codigo}>{s.nombre}</option>)}</select></label>
