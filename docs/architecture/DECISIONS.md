@@ -228,3 +228,8 @@
   - **El contrato se pide una vez:** con un proceso SAE abierto, la cotización deja de echarlo en falta.
   - **Dependencias:** `procesos` usa `ConsultaCotizaciones`; `cotizaciones` avisa por el puerto `SeguimientoEnProcesos`, que implementa `procesos`, para no crear un ciclo.
   - **Despliegue:** API (V33 y V34) antes que el panel.
+- ADR-067: «Todos» en Correos junta lo recibido y lo enviado, y los buzones se navegan como en Outlook (15/12/2026). Lo pidió el usuario: para ver lo enviado desde Comercial había que elegir «Enviados» arriba y «Comercial» abajo, y quien viene de Outlook o Gmail no lo encontraba.
+  - **Ruta nueva:** `GET /correos/todos` (correos:leer; filtros `cuenta`, `texto`, `desde`, `hasta`). Devuelve filas `{ sentido: RECIBIDO|ENVIADO, fecha, recibido, enviado }`. Lo no deseado (PUBLICIDAD, REBOTE, SOSPECHOSO) no entra.
+  - **Paginación:** un `UNION ALL` de solo `(sentido, id, fecha)` sobre las dos tablas se ordena y se pagina; después se traen las filas de esa página. El orden es exacto entre páginas, cosa que no se lograba juntando dos listas en el panel.
+  - **Panel:** cada buzón es un grupo plegable con sus carpetas debajo (Pendientes, Todos, Enviados, Atendidos, Descartados). «No deseado» solo está en «Todos los buzones», porque «Descartar todo» actúa sobre todos. Con un solo buzón no hay árbol.
+  - **Despliegue:** primero la API y después el panel. No hay migración.

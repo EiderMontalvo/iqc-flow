@@ -39,6 +39,7 @@ import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoDetalle;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnviado;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoResumen;
 import pe.com.iqc.flow.correos.application.DtosBandeja.EstadoCuenta;
+import pe.com.iqc.flow.correos.application.DtosBandeja.ElementoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.FiltroBandeja;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoDescarte;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoReclasificacion;
@@ -130,6 +131,15 @@ public class BandejaController {
   public RespuestaPaginada<CorreoEnviado> enviados(@RequestParam(required = false) String cuenta, @RequestParam(required = false) String texto,
       @RequestParam(defaultValue = "0") @Min(0) int pagina, @RequestParam(defaultValue = "25") @Min(1) @Max(100) int tamano) {
     return servicio.enviados(cuenta, texto, pagina, tamano);
+  }
+
+  @GetMapping("/todos")
+  @Operation(summary = "Lo recibido y lo enviado en una sola lista, de lo más nuevo a lo más antiguo, sin lo no deseado (PUBLICIDAD, REBOTE, SOSPECHOSO); filtros por cuenta, texto y fechas (correos:leer)")
+  public RespuestaPaginada<ElementoCorreo> todos(@RequestParam(required = false) String cuenta, @RequestParam(required = false) String texto,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+      @RequestParam(defaultValue = "0") @Min(0) int pagina, @RequestParam(defaultValue = "25") @Min(1) @Max(100) int tamano) {
+    return servicio.todos(cuenta, texto, desde, hasta, pagina, tamano);
   }
 
   @PostMapping("/vista-previa")

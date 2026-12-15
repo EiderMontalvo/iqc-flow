@@ -1,6 +1,7 @@
 package pe.com.iqc.flow.correos.application;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoDetalle;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnviado;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoResumen;
 import pe.com.iqc.flow.correos.application.DtosBandeja.EstadoCuenta;
+import pe.com.iqc.flow.correos.application.DtosBandeja.ElementoCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.FiltroBandeja;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoCuenta;
 import pe.com.iqc.flow.correos.application.DtosBandeja.ResultadoDescarte;
@@ -274,6 +276,15 @@ public class ServicioBandeja {
   @PreAuthorize("hasAuthority('correos:leer')")
   public RespuestaPaginada<CorreoEnviado> enviados(String cuenta, String texto, int pagina, int tamano) {
     var p = repositorio.enviados(actor.requerido().organizacionId(), vacioANulo(cuenta), texto, pagina, tamano);
+    return RespuestaPaginada.de(new PageImpl<>(p.filas(), PageRequest.of(pagina, tamano), p.total()));
+  }
+
+  /**«Todos»: lo recibido (sin lo no deseado) y lo enviado en una sola lista; `desde` y `hasta` incluyen el día entero (hora de Lima)*/
+  @PreAuthorize("hasAuthority('correos:leer')")
+  public RespuestaPaginada<ElementoCorreo> todos(String cuenta, String texto, LocalDate desde, LocalDate hasta, int pagina, int tamano) {
+    var zona = reloj.getZone();
+    var p = repositorio.todos(actor.requerido().organizacionId(), vacioANulo(cuenta), texto, desde == null ? null : desde.atStartOfDay(zona).toInstant(),
+        hasta == null ? null : hasta.plusDays(1).atStartOfDay(zona).toInstant(), pagina, tamano);
     return RespuestaPaginada.de(new PageImpl<>(p.filas(), PageRequest.of(pagina, tamano), p.total()));
   }
 

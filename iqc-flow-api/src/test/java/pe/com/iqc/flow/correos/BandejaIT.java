@@ -366,6 +366,31 @@ class BandejaIT extends PruebaIntegracion {
     assertThat(envio.enviados()).isEmpty();
   }
 
+  @Test
+  void todosJuntaRecibidosYEnviadosSinLoNoDeseadoYFiltraPorCuentaYTexto() throws Exception {
+    buzon.agregar("administracion", COTIZACION);
+    buzon.agregar("administracion", PUBLICIDAD);
+    buzon.agregar("comercial", OTRO);
+    json(post("/api/v1/correos/bandeja/sincronizacion"), master, "", 200);
+    json(post("/api/v1/correos/enviados"), master, "{\"cuenta\": \"comercial\", \"para\": \"uno@ejemplo.pe\", \"asunto\": \"Propuesta\", \"cuerpo\": \"Primera\"}", 201);
+
+    String todos = json(get("/api/v1/correos/todos"), master, null, 200);
+    assertThat((Integer) JsonPath.read(todos, "$.totalElementos")).as("2 recibidos y 1 enviado; la publicidad no").isEqualTo(3);
+    assertThat((String) JsonPath.read(todos, "$.contenido[0].sentido")).as("lo enviado recién es lo más nuevo").isEqualTo("ENVIADO");
+    assertThat((String) JsonPath.read(todos, "$.contenido[0].enviado.asunto")).isEqualTo("Propuesta");
+    assertThat((Object) JsonPath.read(todos, "$.contenido[0].recibido")).isNull();
+    assertThat((List<String>) JsonPath.read(todos, "$.contenido[?(@.sentido=='RECIBIDO')].recibido.asunto")).containsExactlyInAnyOrder("Solicitud de cotización ISO 9001", "Hola");
+
+    String comercial = json(get("/api/v1/correos/todos?cuenta=comercial"), master, null, 200);
+    assertThat((List<String>) JsonPath.read(comercial, "$.contenido[*].sentido")).containsExactly("ENVIADO", "RECIBIDO");
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/todos?texto=uno@ejemplo"), master, null, 200), "$.totalElementos")).isEqualTo(1);
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/todos?texto=demo"), master, null, 200), "$.totalElementos")).as("la publicidad tampoco sale al buscar").isZero();
+    String pagina = json(get("/api/v1/correos/todos?tamano=2&pagina=1"), master, null, 200);
+    assertThat((List<?>) JsonPath.read(pagina, "$.contenido")).hasSize(1);
+    LocalDate hoy = LocalDate.now(ZoneId.of("America/Lima"));
+    assertThat((Integer) JsonPath.read(json(get("/api/v1/correos/todos?hasta=" + hoy.minusDays(1)), master, null, 200), "$.totalElementos")).isZero();
+  }
+
   // ---- PUBLICIDAD: no ensucia la bandeja, se descarta en bloque y se reclasifica a pedido ----
 
   private static byte[] masivo(String asunto, String texto, String messageId) {

@@ -22,6 +22,7 @@ import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnHilo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoEnviado;
 import pe.com.iqc.flow.correos.application.DtosAsistente.ResumenCorreo;
 import pe.com.iqc.flow.correos.application.DtosBandeja.CorreoResumen;
+import pe.com.iqc.flow.correos.application.DtosBandeja.ElementoCorreo;
 import pe.com.iqc.flow.correos.domain.EstadoCorreo;
 import pe.com.iqc.flow.correos.domain.MensajeLeido;
 import pe.com.iqc.flow.correos.domain.MensajeLeido.Adjunto;
@@ -234,6 +235,52 @@ public class RepositorioCorreos {
     p.put("desplazamiento", (long) pagina * tamano);
     return new PaginaEnviados(jdbc.sql("SELECT " + COLUMNAS_ENVIADO + " FROM correos_enviados" + donde + " ORDER BY enviado_en DESC, id DESC LIMIT :limite OFFSET :desplazamiento")
         .params(p).query((rs, i) -> enviado(rs)).list(), total);
+  }
+
+  public record PaginaTodos(List<ElementoCorreo> filas, long total) {
+  }
+
+  /**
+   *lo recibido y lo enviado en una sola lista, de lo más nuevo a lo más antiguo, como la carpeta «Todos» de un programa de correo. Lo no deseado
+   *(publicidad, rebotes, sospechosos) no entra. Primero se ordena y pagina solo por fecha e id sobre las dos tablas; después se traen las filas
+   *de esa página. `cuenta`, `texto`, `desde` y `hastaExclusivo` son opcionales
+   */
+  public PaginaTodos todos(UUID org, String cuenta, String texto, Instant desde, Instant hastaExclusivo, int pagina, int tamano) {
+    Map<String, Object> p = new HashMap<>();
+    p.put("org", org);
+    StringBuilder recibidos = new StringBuilder(" WHERE organizacion_id = :org AND tipo NOT IN ").append(TipoCorreo.NO_DESEADOS_SQL);
+    StringBuilder enviados = new StringBuilder(" WHERE organizacion_id = :org");
+    if (cuenta != null) { recibidos.append(" AND cuenta = :cuenta"); enviados.append(" AND cuenta = :cuenta"); p.put("cuenta", cuenta); }
+    if (desde != null) { recibidos.append(" AND fecha >= :desde"); enviados.append(" AND enviado_en >= :desde"); p.put("desde", Timestamp.from(desde)); }
+    if (hastaExclusivo != null) { recibidos.append(" AND fecha < :hasta"); enviados.append(" AND enviado_en < :hasta"); p.put("hasta", Timestamp.from(hastaExclusivo)); }
+    if (texto != null && !texto.isBlank()) {
+      recibidos.append(" AND (asunto ILIKE :like OR remitente_correo ILIKE :like OR remitente_nombre ILIKE :like OR to_tsvector('spanish', texto) @@ plainto_tsquery('spanish', :q))");
+      enviados.append(" AND (asunto ILIKE :like OR para ILIKE :like OR texto ILIKE :like)");
+      p.put("like", "%" + texto.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
+      p.put("q", texto.strip());
+    }
+    String union = "SELECT 'RECIBIDO' AS sentido, id, fecha FROM correos_recibidos" + recibidos + " UNION ALL SELECT 'ENVIADO', id, enviado_en FROM correos_enviados" + enviados;
+    long total = jdbc.sql("SELECT count(*) FROM (" + union + ") t").params(p).query(Long.class).single();
+    p.put("limite", tamano);
+    p.put("desplazamiento", (long) pagina * tamano);
+    record Clave(String sentido, UUID id) {
+    }
+    List<Clave> claves = jdbc.sql("SELECT sentido, id FROM (" + union + ") t ORDER BY fecha DESC, id DESC LIMIT :limite OFFSET :desplazamiento").params(p)
+        .query((rs, i) -> new Clave(rs.getString("sentido"), rs.getObject("id", UUID.class))).list();
+    List<UUID> idsRecibidos = claves.stream().filter(c -> c.sentido().equals("RECIBIDO")).map(Clave::id).toList();
+    List<UUID> idsEnviados = claves.stream().filter(c -> c.sentido().equals("ENVIADO")).map(Clave::id).toList();
+    Map<UUID, CorreoResumen> porIdRecibido = new HashMap<>();
+    Map<UUID, CorreoEnviado> porIdEnviado = new HashMap<>();
+    if (!idsRecibidos.isEmpty()) jdbc.sql("SELECT " + COLUMNAS_RESUMEN + " FROM correos_recibidos WHERE organizacion_id = :org AND id IN (:ids)").param("org", org).param("ids", idsRecibidos)
+        .query((rs, i) -> resumen(rs)).list().forEach(r -> porIdRecibido.put(r.id(), r));
+    if (!idsEnviados.isEmpty()) jdbc.sql("SELECT " + COLUMNAS_ENVIADO + " FROM correos_enviados WHERE organizacion_id = :org AND id IN (:ids)").param("org", org).param("ids", idsEnviados)
+        .query((rs, i) -> enviado(rs)).list().forEach(e -> porIdEnviado.put(e.id(), e));
+    List<ElementoCorreo> filas = new ArrayList<>();
+    for (Clave c : claves) {
+      if (c.sentido().equals("RECIBIDO")) { CorreoResumen r = porIdRecibido.get(c.id()); if (r != null) filas.add(new ElementoCorreo("RECIBIDO", r.fecha(), r, null)); }
+      else { CorreoEnviado e = porIdEnviado.get(c.id()); if (e != null) filas.add(new ElementoCorreo("ENVIADO", e.enviadoEn(), null, e)); }
+    }
+    return new PaginaTodos(filas, total);
   }
 
   private static final String COLUMNAS_ENVIADO = "id, cuenta, para, asunto, texto, message_id, correo_recibido_id, enviado_por, enviado_en, adjuntos";

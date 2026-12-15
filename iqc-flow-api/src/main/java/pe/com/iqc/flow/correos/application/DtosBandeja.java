@@ -40,6 +40,10 @@ public final class DtosBandeja {
       Instant enviadoEn, List<AdjuntoCorreo> adjuntos) {
   }
 
+  /**una fila de «Todos»: un correo recibido (`recibido`) o uno enviado (`enviado`), nunca los dos; `sentido` dice cuál (RECIBIDO o ENVIADO)*/
+  public record ElementoCorreo(String sentido, Instant fecha, CorreoResumen recibido, CorreoEnviado enviado) {
+  }
+
   /**`texto` es siempre texto plano, nunca HTML; `motivoTipo` explica por qué tiene ese tipo*/
   public record CorreoDetalle(UUID id, String cuenta, String remitenteCorreo, String remitenteNombre, String para, String cc, String asunto, Instant fecha,
       String texto, boolean textoTruncado, TipoCorreo tipo, OrigenTipo origenTipo, String motivoTipo, EstadoCorreo estado, UUID responsableId, ClienteLigado cliente,
