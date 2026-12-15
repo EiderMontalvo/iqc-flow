@@ -20,6 +20,13 @@
 .buzon-cuenta { flex: none; color: var(--texto-2); font-size: var(--tam-xs); font-variant-numeric: tabular-nums; }
 .buzon-cuenta.fuerte { color: var(--enlace); font-weight: 700; }
 .buzon-falla { flex: none; color: var(--mal); font-size: var(--tam-xs); }
+/* Árbol de buzones (15/12/2026): cada buzón es un grupo plegable con sus carpetas debajo, como en Outlook */
+.buzon-arbol { gap: var(--e1); }
+.buzon-cabeza-cuenta { gap: var(--e2); padding-left: var(--e2); color: var(--texto); font-weight: var(--peso-fuerte); }
+.buzon-cabeza-cuenta > .buzon-flecha { color: var(--texto-3); transition: transform var(--rapido) var(--salida); }
+.buzon-cabeza-cuenta[aria-expanded="true"] > .buzon-flecha { transform: rotate(90deg); }
+.buzon-sub { display: grid; gap: 1px; padding-bottom: var(--e2); }
+.buzon-sub .buzon-carpeta { padding-left: calc(var(--e2) + 15px + var(--e2)); }
 .buzon-pie { display: grid; gap: 1px; margin-top: auto; }
 .buzon-revision { display: flex; align-items: center; justify-content: space-between; gap: var(--e2); min-height: 34px; padding-left: var(--e3); color: var(--texto-3); font-size: var(--tam-xs); }
 .buzon-revision .icon-button { width: 30px; height: 30px; }
@@ -82,6 +89,7 @@
 .correo-tipo.tipo-apelacion, .correo-borrador { color: var(--alerta); }
 .correo-borrador { font-weight: var(--peso-fuerte); }
 .correo-adjunto { display: inline-flex; align-items: center; gap: 3px; }
+.correo-salida { display: inline-flex; align-items: center; gap: 3px; color: var(--enlace); }
 .status-dot.correo-nuevo { background: var(--accion); }
 .status-dot.correo-en_curso { background: var(--alerta); }
 .status-dot.correo-atendido { background: var(--ok); }
@@ -262,5 +270,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .buzon-carpetas, .buzon-lectura, .con-carpetas .buzon-carpetas, .leyendo .buzon-lectura { transition: none; }
+  .buzon-flecha { transition: none !important; }
   .ventana-redactar, .buzon-aviso, .buzon-revision .girando svg, .buzon-esqueleto span, .correo-esqueleto span { animation: none; }
 }

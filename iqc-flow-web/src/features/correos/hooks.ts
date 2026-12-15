@@ -69,7 +69,8 @@ export function useListaContinua<T extends { id: string }>(clave: string, pedir:
   return {
     filas: actual?.filas ?? null, total: actual?.total ?? null, error, cargandoMas, recargar, cargarMas,
     quitar: (id: string) => { quitados.current.add(id); cambiar(t => t.filas.some(x => x.id === id) ? { filas: t.filas.filter(x => x.id !== id), total: t.total - 1 } : t); },
-    reemplazar: (id: string, parte: Partial<T>) => cambiar(t => ({ ...t, filas: t.filas.map(x => x.id === id ? { ...x, ...parte } : x) })),
+    /** `parte` puede calcularse de la fila como está ahora (útil cuando lo que cambia va anidado) */
+    reemplazar: (id: string, parte: Partial<T> | ((x: T) => Partial<T>)) => cambiar(t => ({ ...t, filas: t.filas.map(x => x.id === id ? { ...x, ...(typeof parte === 'function' ? parte(x) : parte) } : x) })),
   };
 }
 

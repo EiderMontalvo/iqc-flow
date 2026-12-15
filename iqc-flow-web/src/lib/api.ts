@@ -108,6 +108,8 @@ export interface MailSent {
   id: string; cuenta: string; para: string; asunto: string; texto: string; messageId: string | null;
   correoRecibidoId: string | null; enviadoPor: string | null; enviadoEn: string; adjuntos: MailAttachment[];
 }
+/** Una fila de «Todos»: un correo recibido o uno enviado. `id` es el del correo que lleva dentro */
+export interface MailItem { id: string; sentido: 'RECIBIDO' | 'ENVIADO'; fecha: string; recibido: MailSummary | null; enviado: MailSent | null }
 export interface MailThreadItem { id: string; asunto: string; remitenteCorreo: string; fecha: string }
 export interface MailDetail extends Omit<MailSummary, 'extracto' | 'adjuntos' | 'clienteId'> {
   para: string | null; cc: string | null; texto: string; textoTruncado: boolean; motivoTipo: string | null;
@@ -406,6 +408,10 @@ export const api = {
     request<Page<MailSent>>(`/correos/enviados?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
   mailPreview: (cuenta: string, cuerpo: string) => request<{ html: string }>('/correos/vista-previa', { method: 'POST', body: JSON.stringify({ cuenta, cuerpo }) }),
   mailInbox: (q: MailQuery) => request<Page<MailSummary>>(`/correos/bandeja?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+  mailAll: async (q: { cuenta?: string; texto?: string; desde?: string; hasta?: string; pagina: number; tamano: number }) => {
+    const p = await request<Page<Omit<MailItem, 'id'>>>(`/correos/todos?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`);
+    return { ...p, contenido: p.contenido.map(e => ({ ...e, id: (e.recibido ?? e.enviado)!.id })) } as Page<MailItem>;
+  },
   mailMessage: (id: string) => request<MailDetail>(`/correos/bandeja/${id}`),
   mailContent: (id: string) => request<MailContent>(`/correos/bandeja/${id}/contenido`),
   updateMailMessage: (id: string, data: object) => request<MailDetail>(`/correos/bandeja/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),

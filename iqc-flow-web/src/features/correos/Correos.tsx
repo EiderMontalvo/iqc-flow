@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeft, PenLine, SlidersHorizontal } from 'lucide-react';
+import { PanelLeft, PenLine, SendHorizontal, SlidersHorizontal } from 'lucide-react';
 import {
-  api, ApiError, NO_DESEADOS, type ClientDetail, type MailAccount, type MailCounters, type MailQuery, type MailSent, type MailState, type MailSummary, type MailSyncAccount, type MailType, type TaskType,
+  api, ApiError, NO_DESEADOS, type ClientDetail, type MailAccount, type MailCounters, type MailItem, type MailQuery, type MailSent, type MailState, type MailSummary, type MailSyncAccount, type MailType, type TaskType,
 } from '../../lib/api';
 import { day, errorText } from '../../lib/format';
 import { Drawer } from '../../components/Drawer';
@@ -39,20 +39,28 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   const [carpeta, setCarpeta] = useState<Carpeta>('PENDIENTES'), [cuenta, setCuenta] = useState(''), [tipo, setTipo] = useState<MailType | ''>('');
   const [texto, setTexto] = useState(''), [buscado, setBuscado] = useState(''), [desde, setDesde] = useState(''), [hasta, setHasta] = useState(''), [verFiltros, setVerFiltros] = useState(false);
   useEffect(() => { const t = window.setTimeout(() => setBuscado(texto.trim()), 250); return () => window.clearTimeout(t); }, [texto]);
-  const enEnviados = carpeta === 'ENVIADOS';
-  const consulta: MailQuery = useMemo(() => ({
+  const enEnviados = carpeta === 'ENVIADOS', enTodos = carpeta === 'TODOS', enRecibidos = !enEnviados && !enTodos;
+  const consulta: MailQuery = useMemo(() => carpeta === 'ENVIADOS' || carpeta === 'TODOS' ? {} : {
     ...consultaDe(carpeta), ...(cuenta && { cuenta }), ...(buscado && { texto: buscado }), ...(desde && { desde }), ...(hasta && { hasta }), ...(tipo && { tipo }),
-  }), [carpeta, cuenta, buscado, desde, hasta, tipo]);
-  // Cada lista solo pide cuando es la que se ve: la otra queda en una consulta vacía que no sale al servidor
+  }, [carpeta, cuenta, buscado, desde, hasta, tipo]);
+  // Cada lista solo pide cuando es la que se ve: las otras quedan en una consulta vacía que no sale al servidor
   const nada = { contenido: [], pagina: 0, tamano: 25, totalElementos: 0, totalPaginas: 0 };
-  const recibidos = useListaContinua<MailSummary>(enEnviados ? '-' : JSON.stringify(consulta), (pagina, tamano) => enEnviados ? Promise.resolve(nada) : api.mailInbox({ ...consulta, pagina, tamano }), m => m.fecha);
+  const recibidos = useListaContinua<MailSummary>(enRecibidos ? JSON.stringify(consulta) : '-', (pagina, tamano) => enRecibidos ? api.mailInbox({ ...consulta, pagina, tamano }) : Promise.resolve(nada), m => m.fecha);
   const enviados = useListaContinua<MailSent>(enEnviados ? JSON.stringify([cuenta, buscado]) : '-', (pagina, tamano) => enEnviados ? api.mailSentList({ cuenta, texto: buscado, pagina, tamano }) : Promise.resolve(nada), e => e.enviadoEn);
-  const lista = enEnviados ? enviados : recibidos;
+  const todos = useListaContinua<MailItem>(enTodos ? JSON.stringify([cuenta, buscado, desde, hasta]) : '-',
+    (pagina, tamano) => enTodos ? api.mailAll({ cuenta, texto: buscado, desde, hasta, pagina, tamano }) : Promise.resolve(nada), e => e.fecha);
+  const lista = enEnviados ? enviados : enTodos ? todos : recibidos;
+  /** Los correos recibidos de la lista que se ve: en «Todos» van mezclados con lo enviado, dentro de cada fila */
+  const deRecibidos = enTodos ? {
+    filas: todos.filas?.flatMap(e => e.recibido ? [e.recibido] : []) ?? null, quitar: todos.quitar, recargar: todos.recargar,
+    reemplazar: (id: string, parte: Partial<MailSummary>) => todos.reemplazar(id, e => e.recibido ? { recibido: { ...e.recibido, ...parte } } : {}),
+  } : recibidos;
 
   const [abiertoId, setAbiertoId] = useState<string | null>(null), [leyendo, setLeyendo] = useState(false), [verCarpetas, setVerCarpetas] = useState(false);
-  const correo = useCorreo(enEnviados ? null : abiertoId), enviadoAbierto = enEnviados ? enviados.filas?.find(e => e.id === abiertoId) : undefined;
+  const enviadoAbierto = enEnviados ? enviados.filas?.find(e => e.id === abiertoId) : enTodos ? todos.filas?.find(e => e.id === abiertoId)?.enviado ?? undefined : undefined;
+  const correo = useCorreo(enEnviados || enviadoAbierto ? null : abiertoId);
   // La fila del correo abierto se recuerda: al salir de la lista (se atendió, cambió el filtro) la lectura no pierde su cabecera
-  const filaAbierta = !enEnviados ? recibidos.filas?.find(m => m.id === abiertoId) : undefined;
+  const filaAbierta = !enEnviados ? deRecibidos.filas?.find(m => m.id === abiertoId) : undefined;
   const raiz = useRef<HTMLDivElement>(null), hoja = useRef<HTMLDivElement>(null);
   const [sync, setSync] = useState<MailSyncAccount[]>([]), [cuentasEnvio, setCuentasEnvio] = useState<MailAccount[] | null>(null);
   const [sincronizando, setSincronizando] = useState(false), [ocupado, setOcupado] = useState(false), [aviso, setAviso] = useState<Aviso | null>(null), [anuncio, setAnuncio] = useState('');
@@ -86,12 +94,15 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   const abrir = (id: string) => {
     setAbiertoId(id); setLeyendo(true); setVerCarpetas(false);
     if (enEnviados) return;
-    const filas = recibidos.filas ?? [], i = filas.findIndex(m => m.id === id);
+    const filas = deRecibidos.filas ?? [], i = filas.findIndex(m => m.id === id);
     if (i >= 0) { if (filas[i + 1]) correo.adelantar(filas[i + 1].id); setAnuncio(`Abierto: ${filas[i].asunto || 'sin asunto'}.`); }
   };
   const cerrar = () => { const id = abiertoId; setLeyendo(false); if (!unaColumna()) setAbiertoId(null); if (id) enfocarFila(id); };
-  const irACarpeta = (c: Carpeta) => { setCarpeta(c); setTipo(''); setAbiertoId(null); setLeyendo(false); setVerCarpetas(false); if (c === 'ENVIADOS') { setDesde(''); setHasta(''); setVerFiltros(false); } };
-  const irACuenta = (c: string) => { setCuenta(c); setAbiertoId(null); setLeyendo(false); setVerCarpetas(false); };
+  /** Ir a una carpeta de un buzón ('' = todos los buzones) */
+  const irA = (c: string, k: Carpeta) => {
+    setCuenta(c); setCarpeta(k); setTipo(''); setAbiertoId(null); setLeyendo(false); setVerCarpetas(false);
+    if (k === 'ENVIADOS') { setDesde(''); setHasta(''); setVerFiltros(false); }
+  };
   /** Abre un correo recibido desde fuera de su lista (lo cita la IA, o la respuesta que se ve en Enviados) */
   const abrirRecibido = (id: string) => { if (enEnviados) setCarpeta('TODOS'); setAbiertoId(id); setLeyendo(true); };
 
@@ -123,27 +134,27 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   async function cambiarEstado(m: Pick<MailSummary, 'id' | 'estado' | 'tipo' | 'version'>, estado: MailState) {
     if (!puedeResponder || ocupado || m.estado === estado) return;
     setOcupado(true);
-    const filas = recibidos.filas ?? [], i = filas.findIndex(x => x.id === m.id), seVa = i >= 0 && !encaja(carpeta, estado, m.tipo);
+    const filas = deRecibidos.filas ?? [], i = filas.findIndex(x => x.id === m.id), seVa = i >= 0 && !encaja(carpeta, estado, m.tipo);
     const vecino = seVa ? filas[i + 1] ?? filas[i - 1] : undefined, eraAbierto = abiertoId === m.id;
     const conFoco = (document.activeElement as HTMLElement | null)?.dataset.correo === m.id;
     if (seVa) {
-      recibidos.quitar(m.id);
+      deRecibidos.quitar(m.id);
       if (eraAbierto) { if (unaColumna() || !vecino) { setAbiertoId(null); setLeyendo(false); } else abrir(vecino.id); }
       if (conFoco && vecino) enfocarFila(vecino.id);
-    } else recibidos.reemplazar(m.id, { estado });
+    } else deRecibidos.reemplazar(m.id, { estado });
     try {
       const d = await api.updateMailMessage(m.id, { estado, version: m.version });
-      correo.recordar(d); recibidos.reemplazar(m.id, { estado: d.estado, version: d.version });
+      correo.recordar(d); deRecibidos.reemplazar(m.id, { estado: d.estado, version: d.version });
       setAviso({ tipo: 'ok', texto: HECHO[estado], deshacer: () => void deshacer(m.id, m.estado, d.version) });
       recargarContadores();
     } catch (e) {
-      void recibidos.recargar(); if (eraAbierto) { setAbiertoId(m.id); correo.recargar(); }
+      void deRecibidos.recargar(); if (eraAbierto) { setAbiertoId(m.id); correo.recargar(); }
       setAviso({ tipo: 'error', texto: e instanceof ApiError && e.status === 409 ? 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado.' : errorText(e) });
     } finally { setOcupado(false); }
   }
   async function deshacer(id: string, estado: MailState, version: number) {
     setAviso(null);
-    try { correo.recordar(await api.updateMailMessage(id, { estado, version })); await recibidos.recargar(); recargarContadores(); setAnuncio('Cambio deshecho.'); }
+    try { correo.recordar(await api.updateMailMessage(id, { estado, version })); await deRecibidos.recargar(); recargarContadores(); setAnuncio('Cambio deshecho.'); }
     catch (e) { setAviso({ tipo: 'error', texto: errorText(e) }); }
   }
 
@@ -154,10 +165,10 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
     try {
       const n = await api.updateMailMessage(d.id, { ...parche, version: d.version });
       correo.recordar(n);
-      recibidos.reemplazar(d.id, { tipo: n.tipo, estado: n.estado, origenTipo: n.origenTipo, clienteId: n.cliente?.id ?? null, version: n.version });
+      deRecibidos.reemplazar(d.id, { tipo: n.tipo, estado: n.estado, origenTipo: n.origenTipo, clienteId: n.cliente?.id ?? null, version: n.version });
       recargarContadores(); setAnuncio(`Correo actualizado: ${TIPOS[n.tipo].etiqueta}, ${ESTADOS[n.estado].toLowerCase()}.`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) { correo.recargar(); void recibidos.recargar(); setAviso({ tipo: 'error', texto: 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado: repite el cambio si sigue haciendo falta.' }); }
+      if (e instanceof ApiError && e.status === 409) { correo.recargar(); void deRecibidos.recargar(); setAviso({ tipo: 'error', texto: 'Otra persona cambió este correo mientras lo mirabas. Ya está actualizado: repite el cambio si sigue haciendo falta.' }); }
       else setAviso({ tipo: 'error', texto: errorText(e) });
     } finally { setOcupado(false); }
   }
@@ -172,7 +183,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
   async function enviarNuevo(d: DatosEnvio) {
     await api.composeMail({ cuenta: d.cuenta, para: d.para, asunto: d.asunto, cuerpo: d.cuerpo }, d.adjuntos);
     cambiarBorrador('nuevo', null); setRedactando(false); setAviso({ tipo: 'ok', texto: `Correo enviado a ${d.para}.` });
-    if (enEnviados) void enviados.recargar();
+    if (enEnviados) void enviados.recargar(); else if (enTodos) void todos.recargar();
   }
   async function abrirCotizacion() {
     const d = correo.detalle; if (!d) return;
@@ -204,9 +215,17 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
     Escape: () => { if (verCarpetas) setVerCarpetas(false); else if (abiertoId) cerrar(); },
   });
 
-  const filas: FilaLista[] | null = enEnviados
-    ? enviados.filas?.map(e => ({ id: e.id, quien: e.para, fecha: e.enviadoEn, asunto: e.asunto, extracto: e.texto.replace(/\s+/g, ' ').slice(0, 160), marcas: (e.adjuntos.length > 0 || (cuentasSync.length > 1 && !cuenta)) && <>{cuentasSync.length > 1 && !cuenta && <span>{nombreCuenta(e.cuenta)}</span>}<MarcaAdjuntos n={e.adjuntos.length} /></> })) ?? null
-    : recibidos.filas?.map(m => filaRecibido(m, { mostrarCuenta: cuentasSync.length > 1 && !cuenta, borrador: borradores.hay(m.id), alCambiarEstado: puedeResponder ? cambiarEstado : undefined })) ?? null;
+  const mostrarCuenta = cuentasSync.length > 1 && !cuenta;
+  /** Un correo enviado como fila; en «Todos» lleva la marca «Enviado» para distinguirlo de lo recibido */
+  const filaEnviado = (e: MailSent): FilaLista => ({
+    id: e.id, quien: e.para, fecha: e.enviadoEn, asunto: e.asunto, extracto: e.texto.replace(/\s+/g, ' ').slice(0, 160),
+    marcas: (enTodos || e.adjuntos.length > 0 || mostrarCuenta) && <>{enTodos && <span className="correo-salida"><SendHorizontal size={13} aria-hidden />Enviado</span>}
+      {mostrarCuenta && <span>{nombreCuenta(e.cuenta)}</span>}<MarcaAdjuntos n={e.adjuntos.length} /></>,
+  });
+  const comoFila = (m: MailSummary) => filaRecibido(m, { mostrarCuenta, borrador: borradores.hay(m.id), alCambiarEstado: puedeResponder ? cambiarEstado : undefined });
+  const filas: FilaLista[] | null = enEnviados ? enviados.filas?.map(filaEnviado) ?? null
+    : enTodos ? todos.filas?.map(e => e.enviado ? filaEnviado(e.enviado) : comoFila(e.recibido!)) ?? null
+    : recibidos.filas?.map(comoFila) ?? null;
   const { nombre, icono: IconoCarpeta, vacio } = CARPETAS[carpeta];
   const tiposDeCarpeta = (Object.keys(TIPOS) as MailType[]).filter(t => NO_DESEADOS.includes(t) === (carpeta === 'NO_DESEADO'));
 
@@ -215,7 +234,7 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
     <p className="sr-only" role="status" aria-live="polite">{anuncio}</p>
     <div className="buzon-carpetas">
       <PanelCarpetas carpeta={carpeta} cuenta={cuenta} cuentas={cuentasSync} contadores={contadores} ultima={ultima} sincronizando={sincronizando} puedeResponder={puedeResponder}
-        iaDisponible={!!ia?.disponible} motivoIa={ia && !ia.disponible ? ia.motivo ?? 'El asistente de IA está apagado' : null} alElegirCarpeta={irACarpeta} alElegirCuenta={irACuenta}
+        iaDisponible={!!ia?.disponible} motivoIa={ia && !ia.disponible ? ia.motivo ?? 'El asistente de IA está apagado' : null} alElegir={irA}
         alRedactar={redactar} alPreguntar={() => { setPreguntando(true); setVerCarpetas(false); }} alRevisar={revisar} alVerAtajos={() => setVerAtajos(true)} />
     </div>
     <button type="button" className="buzon-velo" tabIndex={-1} aria-label="Cerrar las carpetas" onClick={() => setVerCarpetas(false)} />
@@ -229,11 +248,11 @@ export function Correos({ contadores, recargarContadores, puedeResponder, puedeC
           {puedeResponder && <BotonIcono etiqueta="Redactar" icono={PenLine} className="buzon-redactar-corto" onClick={redactar} />}
         </div>
         <div className="buzon-busqueda">
-          <SearchField value={texto} onChange={setTexto} placeholder={enEnviados ? 'Buscar en enviados' : 'Buscar correos'} label="Buscar por asunto, persona o texto" />
+          <SearchField value={texto} onChange={setTexto} placeholder={enEnviados ? 'Buscar en enviados' : enTodos ? 'Buscar en todos' : 'Buscar correos'} label="Buscar por asunto, persona o texto" />
           {!enEnviados && <BotonIcono etiqueta={conFiltros ? 'Filtros (hay filtros puestos)' : 'Filtros'} icono={SlidersHorizontal} className={conFiltros ? 'activo' : ''} aria-expanded={verFiltros} onClick={() => setVerFiltros(v => !v)} />}
         </div>
         {verFiltros && !enEnviados && <div className="buzon-filtros">
-          <Campo etiqueta="Tipo">{a => <select {...a} value={tipo} onChange={e => setTipo(e.target.value as MailType | '')}><option value="">Todos</option>{tiposDeCarpeta.map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select>}</Campo>
+          {enRecibidos && <Campo etiqueta="Tipo">{a => <select {...a} value={tipo} onChange={e => setTipo(e.target.value as MailType | '')}><option value="">Todos</option>{tiposDeCarpeta.map(t => <option key={t} value={t}>{TIPOS[t].etiqueta}</option>)}</select>}</Campo>}
           <Campo etiqueta="Desde">{a => <input {...a} type="date" value={desde} max={hasta || undefined} onChange={e => setDesde(e.target.value)} />}</Campo>
           <Campo etiqueta="Hasta">{a => <input {...a} type="date" value={hasta} min={desde || undefined} onChange={e => setHasta(e.target.value)} />}</Campo>
           {conFiltros && <Boton variante="texto" pequeno onClick={() => { setTipo(''); setDesde(''); setHasta(''); }}>Quitar filtros</Boton>}
